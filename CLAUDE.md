@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **866 Python tests and 91
+integration, e2e — against the full stack. Expect **866 Python tests and 104
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -210,7 +210,11 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   - `user/books/` — bookshelf (read / reading / want to read). Metadata only,
     never the books. Covers load from `/api/books/covers/<id>-<S|M|L>.jpg`
     (build the URL with `lib/cover-url.ts`), never from covers.openlibrary.org
-    directly; search goes through Flask
+    directly; search goes through Flask. The shelf's parts are in
+    `components/books/`: series stacks come from titles (`series.ts`, pure and
+    unit-tested), and a cover grows into its detail panel through
+    framer-motion's shared `layoutId`. The panels (`Sheet.tsx`) are not native
+    `<dialog>`s, because the top layer is out of that animation's reach
 - `app/api/` — Next.js API routes proxying to Flask
 - `components/` — shared UI components (`BatchImportModal`, `BatchGenerateModal`, `ImageCarousel`, `LogoutButton`)
 - `__tests__/` — Vitest suite for the route handlers, server-side helpers and DOM-free frontend logic (e.g. `calendarSelection.ts`)
