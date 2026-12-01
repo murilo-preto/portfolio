@@ -10,13 +10,14 @@ import type {
   BookStatus,
   CoverFillResult,
 } from "@/lib/types";
+import { coverUrl } from "@/lib/cover-url";
 import { warmFetch } from "@/lib/prefetch";
 
 // The bookshelf keeps metadata only: title, authors, dates, and an Open Library
 // cover id. Search goes through Flask (/api/books/search), which falls back from
 // Open Library to other providers, so the browser never calls any of them for
-// it. Covers are the exception: the images load straight
-// from covers.openlibrary.org, so it sees this browser's address when they do.
+// it. Covers too: they load from the app's own cache (/api/books/covers), which
+// fetches each one from covers.openlibrary.org once.
 
 const SECTIONS: { status: BookStatus; title: string; empty: string }[] = [
   { status: "reading", title: "Reading", empty: "Nothing in progress" },
@@ -197,11 +198,11 @@ function Cover({
     );
   }
   return (
-    // A plain <img>: next/image would need covers.openlibrary.org in
-    // next.config's remotePatterns and an optimizer for images this small.
+    // A plain <img>: the cover cache already serves these at their final
+    // size, so next/image's optimizer would only resize them again.
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={`https://covers.openlibrary.org/b/id/${coverId}-${size}.jpg`}
+      src={coverUrl(coverId, size)}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"

@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **866 Python tests and 74
+integration, e2e — against the full stack. Expect **866 Python tests and 91
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -163,7 +163,8 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   seeded at registration. Those two lists must match what `mysql/schema.sql`
   seeds; a test asserts it, because the baseline is frozen and cannot follow
 - `flask-server/book_lookup.py` — the bookshelf's book search and cover
-  lookup, and the app's **only outbound calls to third parties**. It asks
+  lookup, and all of Flask's **outbound calls to third parties** (the other is
+  the Next.js cover cache, `lib/cover-cache.ts`). It asks
   `openlibrary.py` first, then `googlebooks.py` (only when
   `GOOGLE_BOOKS_API_KEY` is set: Google's keyless quota is zero), and when
   nothing matches as typed, close matches: Open Library with wildcard prefixes
@@ -187,6 +188,14 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 - `next-version/lib/constants.ts` — API endpoint constants
 - `next-version/lib/flask-client.ts` — `fetchWithTokenRefresh` utility used by all authenticated API routes
 - `next-version/lib/proxy-headers.ts` — relays the caller's address to Flask under the shared secret
+- `next-version/lib/cover-cache.ts` — the disk cache behind
+  `/api/books/covers/<id>-<size>.jpg`, the one Next.js route that is not a
+  thin proxy, and the one outbound call not made by Flask. Each cover is fetched
+  from covers.openlibrary.org once into the `cover_cache` volume, capped at
+  `COVER_CACHE_MAX_MB` (least recently served go first); Open Library's 404 is
+  remembered for a day. It is in Next.js because a big shelf's first load asks
+  for dozens of images at once, which would tie up gunicorn's eight slots. The
+  route checks only that an `access_token` cookie exists, as `proxy.ts` does
 - `mysql/schema.sql` — 10 tables; forward-only migrations live in `flask-server/migrations/`
 
 ### Frontend structure
@@ -199,8 +208,9 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   - `user/pomodoro/` — Pomodoro focus timer
   - `user/csv/` — CSV batch import
   - `user/books/` — bookshelf (read / reading / want to read). Metadata only,
-    never the books. Covers load from covers.openlibrary.org by cover id, so
-    that host sees the browser's address; search goes through Flask
+    never the books. Covers load from `/api/books/covers/<id>-<S|M|L>.jpg`
+    (build the URL with `lib/cover-url.ts`), never from covers.openlibrary.org
+    directly; search goes through Flask
 - `app/api/` — Next.js API routes proxying to Flask
 - `components/` — shared UI components (`BatchImportModal`, `BatchGenerateModal`, `ImageCarousel`, `LogoutButton`)
 - `__tests__/` — Vitest suite for the route handlers, server-side helpers and DOM-free frontend logic (e.g. `calendarSelection.ts`)

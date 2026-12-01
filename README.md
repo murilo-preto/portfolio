@@ -142,6 +142,10 @@ categories are invisible to another.
 | POST   | `/books/import/goodreads` | JWT | Shelve a Goodreads library export (`{csv}`); skips books already shelved |
 | POST   | `/books/covers/fill` | JWT  | Look up covers for the next 5 books without one; call until `remaining` is 0 |
 
+Cover images are served by Next.js, not Flask: `GET /api/books/covers/<id>-<S|M|L>.jpg`
+fetches each from Open Library once and keeps it in the `cover_cache` volume
+(`COVER_CACHE_MAX_MB`, default 200).
+
 ### List query parameters
 
 `GET /entry`, `/finance` and `/todo` accept `from`, `to`, `category`, `q`,
@@ -175,7 +179,7 @@ portfolio/
 │   ├── category_admin.py       # Namespace-agnostic rename/delete/merge
 │   ├── finance_due.py          # Daily sweep completing planned finance entries
 │   ├── itau_pdf.py             # Statement PDF extraction
-│   ├── book_lookup.py          # Book search and cover lookup across providers: the only outbound calls
+│   ├── book_lookup.py          # Book search and cover lookup across providers: all of Flask's outbound calls
 │   ├── book_http.py            # The one HTTP path to a provider: generic User-Agent, time budget
 │   ├── openlibrary.py          # Open Library, asked first
 │   ├── googlebooks.py          # Google Books fallback (needs GOOGLE_BOOKS_API_KEY)
