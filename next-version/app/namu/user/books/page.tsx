@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type {
   Book,
   BookImportResult,
+  BookSearchResponse,
   BookSearchResult,
   BookStatus,
   CoverFillResult,
@@ -12,8 +13,9 @@ import type {
 import { warmFetch } from "@/lib/prefetch";
 
 // The bookshelf keeps metadata only: title, authors, dates, and an Open Library
-// cover id. Search goes through Flask (/api/books/search), so the browser never
-// calls Open Library for it. Covers are the exception: the images load straight
+// cover id. Search goes through Flask (/api/books/search), which falls back from
+// Open Library to other providers, so the browser never calls any of them for
+// it. Covers are the exception: the images load straight
 // from covers.openlibrary.org, so it sees this browser's address when they do.
 
 const SECTIONS: { status: BookStatus; title: string; empty: string }[] = [
@@ -347,6 +349,9 @@ function AddBook({
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<BookSearchResult[] | null>(null);
+  const [answer, setAnswer] = useState<Omit<BookSearchResponse, "results"> | null>(
+    null,
+  );
   const [searchError, setSearchError] = useState<string | null>(null);
   const [picked, setPicked] = useState<FormValues | null>(null);
 
@@ -361,7 +366,9 @@ function AddBook({
         setSearchError(await readError(res, "Search failed"));
         return;
       }
-      setResults((await res.json()).results ?? []);
+      const data: BookSearchResponse = await res.json();
+      setResults(data.results ?? []);
+      setAnswer({ source: data.source ?? null, close_matches: !!data.close_matches });
     } catch {
       setResults(null);
       setSearchError("Search failed");
@@ -388,7 +395,7 @@ function AddBook({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Title, author or ISBN"
-          aria-label="Search Open Library"
+          aria-label="Search for a book"
           minLength={2}
           maxLength={200}
           required
@@ -407,7 +414,15 @@ function AddBook({
       )}
 
       {results && results.length === 0 && (
-        <p className="text-sm text-muted">No matches on Open Library.</p>
+        <p className="text-sm text-muted">No matches found.</p>
+      )}
+
+      {results && results.length > 0 && answer?.source && (
+        <p className="text-xs text-muted">
+          {answer.close_matches
+            ? `No exact match. Closest on ${answer.source}:`
+            : `From ${answer.source}`}
+        </p>
       )}
 
       {results && results.length > 0 && (

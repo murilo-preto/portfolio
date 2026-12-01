@@ -1,6 +1,6 @@
 """
-Bookshelf tests (routes/books.py, openlibrary.py)
-=================================================
+Bookshelf tests (routes/books.py, book_lookup.py and its providers)
+====================================================================
 
 The bookshelf keeps metadata about the books a user has read, is reading or
 wants to read. These run against the real database and cover validation, the
@@ -8,8 +8,9 @@ status and date rules, the duplicate-work refusal, that one user can never see,
 change or remove another's books, and that deleting a user takes their books
 with them.
 
-The Open Library search is covered with `urlopen` patched, so no test ever
-reaches the network.
+Book search and cover lookup (Open Library, then Google Books and Inventaire,
+then close matches) are covered with `urlopen` patched, so no test ever reaches
+the network.
 
 Run with:
   RUN_INTEGRATION_TESTS=true pytest test/test_books.py -v
@@ -30,6 +31,8 @@ pytestmark = pytest.mark.integration
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "flask-server"))
 
 from app import app, get_cursor  # noqa: E402
+import book_http  # noqa: E402
+import book_lookup  # noqa: E402
 import openlibrary  # noqa: E402
 
 PASSWORD = "S3cur3P@ssw0rd!"
@@ -57,6 +60,12 @@ def _new_user(client):
     login = client.post("/login", json={"username": username, "password": PASSWORD})
     assert login.status_code == 200
     return username, {"Authorization": f"Bearer {login.get_json()['access_token']}"}
+
+
+@pytest.fixture(autouse=True)
+def no_google_key(monkeypatch):
+    """Google Books stays off unless a test turns it on, whatever the host has."""
+    monkeypatch.delenv("GOOGLE_BOOKS_API_KEY", raising=False)
 
 
 @pytest.fixture
@@ -364,7 +373,7 @@ EARTHSEA_HIT = {
 class TestSearch:
     def test_results_are_normalized_to_book_fields(self, client, alice):
         with patch.object(
-            openlibrary.urllib.request, "urlopen",
+            book_http.urllib.request, "urlopen",
             return_value=_respond_with({"docs": [EARTHSEA_HIT, {"title": "Bare"}]}),
         ) as urlopen:
             response = client.get("/books/search?q=earthsea", headers=alice[1])
@@ -388,11 +397,11 @@ class TestSearch:
         request = urlopen.call_args.args[0]
         assert request.full_url.startswith("https://openlibrary.org/search.json?")
         assert "q=earthsea" in request.full_url
-        assert urlopen.call_args.kwargs["timeout"] == openlibrary.TIMEOUT_SECONDS
+        assert urlopen.call_args.kwargs["timeout"] == book_http.TIMEOUT_SECONDS
 
     def test_an_isbn_search_carries_that_isbn_onto_its_results(self, client, alice):
         with patch.object(
-            openlibrary.urllib.request, "urlopen",
+            book_http.urllib.request, "urlopen",
             return_value=_respond_with({"docs": [EARTHSEA_HIT]}),
         ):
             response = client.get(
@@ -401,20 +410,26 @@ class TestSearch:
 
         assert response.get_json()["results"][0]["isbn"] == "9780547773742"
 
-    def test_the_request_carries_nothing_about_the_user(self, client, alice):
+    def test_the_requests_carry_nothing_about_the_user(self, client, alice, monkeypatch):
+        """Every provider in the chain, the fallbacks included."""
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
         with patch.object(
-            openlibrary.urllib.request, "urlopen", return_value=_respond_with({"docs": []})
+            book_http.urllib.request, "urlopen",
+            side_effect=lambda *a, **k: _respond_with({"docs": []}),
         ) as urlopen:
             client.get("/books/search?q=dune", headers=alice[1])
 
-        request = urlopen.call_args.args[0]
-        assert alice[0] not in request.full_url
-        assert request.get_header("User-agent") == openlibrary.USER_AGENT
-        assert request.get_header("Authorization") is None
+        hosts = {call.args[0].host for call in urlopen.call_args_list}
+        assert hosts == {"openlibrary.org", "www.googleapis.com", "inventaire.io"}
+        for call in urlopen.call_args_list:
+            request = call.args[0]
+            assert alice[0] not in request.full_url
+            assert request.get_header("User-agent") == book_http.USER_AGENT
+            assert request.get_header("Authorization") is None
 
     def test_a_search_hit_can_be_shelved_as_is(self, client, alice):
         with patch.object(
-            openlibrary.urllib.request, "urlopen",
+            book_http.urllib.request, "urlopen",
             return_value=_respond_with({"docs": [EARTHSEA_HIT]}),
         ):
             hit = client.get("/books/search?q=earthsea", headers=alice[1]).get_json()[
@@ -427,7 +442,7 @@ class TestSearch:
     def test_a_query_out_of_bounds_is_refused_without_a_lookup(
         self, client, alice, query
     ):
-        with patch.object(openlibrary.urllib.request, "urlopen") as urlopen:
+        with patch.object(book_http.urllib.request, "urlopen") as urlopen:
             response = client.get(
                 "/books/search", query_string={"q": query}, headers=alice[1]
             )
@@ -440,7 +455,7 @@ class TestSearch:
         TimeoutError("timed out"),
     ])
     def test_an_unreachable_open_library_is_a_502(self, client, alice, failure):
-        with patch.object(openlibrary.urllib.request, "urlopen", side_effect=failure):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=failure):
             response = client.get("/books/search?q=dune", headers=alice[1])
         assert response.status_code == 502
         assert response.get_json() == {"error": "Book search is unavailable"}
@@ -448,18 +463,239 @@ class TestSearch:
     @pytest.mark.parametrize("payload", [["not", "an", "object"], {"no_docs": True}])
     def test_an_unexpected_answer_is_a_502(self, client, alice, payload):
         with patch.object(
-            openlibrary.urllib.request, "urlopen", return_value=_respond_with(payload)
+            book_http.urllib.request, "urlopen", return_value=_respond_with(payload)
         ):
             response = client.get("/books/search?q=dune", headers=alice[1])
         assert response.status_code == 502
 
     def test_a_non_json_answer_is_a_502(self, client, alice):
         with patch.object(
-            openlibrary.urllib.request, "urlopen",
+            book_http.urllib.request, "urlopen",
             return_value=_Response(b"<html>Bad gateway</html>"),
         ):
             response = client.get("/books/search?q=dune", headers=alice[1])
         assert response.status_code == 502
+
+
+# ─── Fallback providers and close matches ─────────────────────────────────────
+
+
+def _routed(*table):
+    """A urlopen stand-in answering by URL: the first (fragment, answer) whose
+    fragment is in the URL. An answer that is a list is used up in order; an
+    exception is raised. Any other request fails the test."""
+
+    def urlopen(request, timeout):
+        for fragment, answer in table:
+            if fragment in request.full_url:
+                if isinstance(answer, list):
+                    answer = answer.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return _respond_with(answer)
+        raise AssertionError(f"Unexpected request: {request.full_url}")
+
+    return urlopen
+
+
+OL_EXACT = "openlibrary.org/search.json?q=hobit+tolkein"
+OL = "openlibrary.org/search.json"
+GOOGLE = "googleapis.com/books/v1/volumes"
+INVENTAIRE_SEARCH = "inventaire.io/api/search"
+INVENTAIRE_ENTITIES = "inventaire.io/api/entities"
+DOWN = urllib.error.URLError("down")
+
+HOBBIT_HIT = {"key": "/works/OL27482W", "title": "The Hobbit",
+              "author_name": ["J.R.R. Tolkien"], "cover_i": 14627509}
+UNRELATED_HIT = {"key": "/works/OL1W", "title": "Hobson's Choice",
+                 "author_name": ["Harold Brighouse"]}
+GOOGLE_VOLUME = {"volumeInfo": {
+    "title": "A Wizard of Earthsea", "authors": ["Ursula K. Le Guin"],
+    "publishedDate": "2012-09-11", "pageCount": 264,
+    "industryIdentifiers": [
+        {"type": "ISBN_10", "identifier": "0547773749"},
+        {"type": "ISBN_13", "identifier": "9780547773742"},
+    ],
+}}
+
+
+class TestSearchFallback:
+    def _search(self, client, user, q):
+        return client.get("/books/search", query_string={"q": q}, headers=user[1])
+
+    def test_open_library_answers_first(self, client, alice, monkeypatch):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        with patch.object(book_http.urllib.request, "urlopen",
+                          side_effect=_routed((OL, {"docs": [EARTHSEA_HIT]}))):
+            body = self._search(client, alice, "earthsea").get_json()
+        assert body["source"] == "Open Library"
+        assert body["close_matches"] is False
+
+    def test_google_books_answers_when_open_library_is_down(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, DOWN), (GOOGLE, {"items": [GOOGLE_VOLUME]}),
+        )) as urlopen:
+            response = self._search(client, alice, "earthsea")
+
+        assert response.status_code == 200
+        body = response.get_json()
+        assert body["source"] == "Google Books"
+        assert body["results"] == [{
+            "title": "A Wizard of Earthsea",
+            "authors": "Ursula K. Le Guin",
+            "published_year": 2012,
+            # A volume is one edition, so its own ISBN is the right one.
+            "isbn": "9780547773742",
+            "pages": 264,
+            "ol_work_key": None,
+            "cover_id": None,
+        }]
+        google = urlopen.call_args_list[-1].args[0].full_url
+        assert "key=server-key" in google and "q=earthsea" in google
+
+    def test_google_books_answers_when_open_library_has_nothing(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, {"items": [GOOGLE_VOLUME]}),
+        )):
+            body = self._search(client, alice, "earthsea").get_json()
+        assert body["source"] == "Google Books"
+
+    def test_google_books_is_not_asked_without_a_key(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (INVENTAIRE_SEARCH, {"results": []}),
+        )) as urlopen:
+            body = self._search(client, alice, "earthsea").get_json()
+        assert body == {"results": [], "source": None, "close_matches": False}
+        assert not any(
+            "googleapis" in call.args[0].full_url for call in urlopen.call_args_list
+        )
+
+    def test_a_google_hit_for_an_isbn_carries_that_isbn(self, client, alice, monkeypatch):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, {"items": [GOOGLE_VOLUME]}),
+        )) as urlopen:
+            body = self._search(client, alice, "0-547-77374-9").get_json()
+        assert body["results"][0]["isbn"] == "0547773749"
+        assert "q=isbn%3A0547773749" in urlopen.call_args_list[-1].args[0].full_url
+
+    def test_a_typo_finds_close_matches_best_first(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL_EXACT, {"docs": []}),
+            (OL, {"docs": [UNRELATED_HIT, HOBBIT_HIT]}),
+        )) as urlopen:
+            body = self._search(client, alice, "hobit tolkein").get_json()
+
+        assert body["source"] == "Open Library"
+        assert body["close_matches"] is True
+        # Hobson's Choice shares the wildcard prefix but not the words.
+        assert [r["title"] for r in body["results"]] == ["The Hobbit"]
+        assert body["results"][0]["cover_id"] == 14627509
+        loose = urlopen.call_args_list[1].args[0].full_url
+        assert "q=hob%2A+tol%2A" in loose
+
+    def test_inventaire_is_the_last_resort(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, DOWN),
+            (INVENTAIRE_SEARCH, {"results": [
+                {"uri": "wd:Q74287", "label": "The Hobbit"},
+                {"uri": "wd:Q1", "label": "Something Else Entirely"},
+            ]}),
+            (INVENTAIRE_ENTITIES, [
+                {"entities": {"wd:Q74287": {
+                    "labels": {"en": "The Hobbit"},
+                    "claims": {"wdt:P50": ["wd:Q892"], "wdt:P577": ["1937-09-21"]},
+                }}},
+                {"entities": {"wd:Q892": {"labels": {"en": "J. R. R. Tolkien"}}}},
+            ]),
+        )) as urlopen:
+            response = self._search(client, alice, "hobit tolkein")
+
+        assert response.status_code == 200
+        body = response.get_json()
+        assert body["source"] == "Inventaire"
+        assert body["close_matches"] is True
+        assert body["results"] == [{
+            "title": "The Hobbit", "authors": "J. R. R. Tolkien",
+            "published_year": 1937, "isbn": None, "pages": None,
+            "ol_work_key": None, "cover_id": None,
+        }]
+        # Open Library said it was down, so it was not asked a second time.
+        ol_calls = [c for c in urlopen.call_args_list if OL in c.args[0].full_url]
+        assert len(ol_calls) == 1
+
+    def test_inventaire_hits_survive_without_their_details(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, DOWN),
+            (INVENTAIRE_SEARCH, {"results": [{"uri": "wd:Q74287", "label": "The Hobbit"}]}),
+            (INVENTAIRE_ENTITIES, DOWN),
+        )):
+            body = self._search(client, alice, "the hobbit").get_json()
+        assert body["source"] == "Inventaire"
+        assert body["close_matches"] is False
+        assert body["results"][0]["title"] == "The Hobbit"
+        assert body["results"][0]["authors"] is None
+
+    def test_nothing_close_is_an_empty_answer_not_an_error(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL_EXACT, {"docs": []}),
+            (OL, {"docs": [UNRELATED_HIT]}),
+            (INVENTAIRE_SEARCH, DOWN),
+        )):
+            response = self._search(client, alice, "hobit tolkein")
+        assert response.status_code == 200
+        assert response.get_json()["results"] == []
+
+    def test_an_isbn_is_never_matched_loosely(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen",
+                          side_effect=_routed((OL, {"docs": []}))) as urlopen:
+            body = self._search(client, alice, "9780547773742").get_json()
+        assert body["results"] == []
+        assert urlopen.call_count == 1
+
+    def test_every_provider_down_is_a_502(self, client, alice, monkeypatch):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=DOWN):
+            response = self._search(client, alice, "earthsea")
+        assert response.status_code == 502
+
+    def test_a_spent_budget_stops_asking(self, client, alice):
+        """The chain answers inside gunicorn's timeout however slow it gets."""
+        clock = iter([0] + [book_lookup.SEARCH_BUDGET_SECONDS] * 10)
+        with patch.object(book_http, "_now", side_effect=lambda: next(clock)), \
+                patch.object(book_http.urllib.request, "urlopen") as urlopen:
+            response = self._search(client, alice, "earthsea")
+        assert response.status_code == 502
+        urlopen.assert_not_called()
+
+
+class TestFuzzyQuery:
+    @pytest.mark.parametrize("query, loose", [
+        ("hobit tolkein", "hob* tol*"),
+        ("Earthsae, Le Guin", "eart* gui*"),
+        ("The Lord of the Rings", "the lor* the rin*"),
+        ("Dune and Messiah", "dun* mes*"),
+        ("Ação", "açã*"),
+    ])
+    def test_long_words_become_prefixes(self, query, loose):
+        assert openlibrary.fuzzy_query(query) == loose
+
+    @pytest.mark.parametrize("query", ["9780547773742", "It", "the end of", "a b"])
+    def test_nothing_to_loosen_is_none(self, query):
+        assert openlibrary.fuzzy_query(query) is None
+
+    def test_a_close_title_scores_above_the_threshold(self):
+        hobbit = {"title": "The Hobbit", "authors": "J.R.R. Tolkien"}
+        rings = {"title": "The Lord of the Rings", "authors": "J.R.R. Tolkien"}
+        threshold = book_lookup.SEARCH_THRESHOLD
+        assert book_lookup.match_score("hobit tolkein", hobbit) >= threshold
+        assert book_lookup.match_score("hobit tolkein", rings) < threshold
 
 
 # ─── Goodreads import ─────────────────────────────────────────────────────────
@@ -627,7 +863,7 @@ class TestCoverFill:
     def test_an_isbn_match_sets_cover_and_work(self, client, alice):
         book = _book(client, alice, title="Earthsea", isbn="9780547773742")
 
-        with patch.object(openlibrary.urllib.request, "urlopen", side_effect=_answers(
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
             {"docs": [{"key": "/works/OL59844W", "title": "A Wizard of Earthsea",
                        "cover_i": 8236472}]},
         )) as urlopen:
@@ -643,7 +879,7 @@ class TestCoverFill:
         _book(client, alice, title="Altered Carbon (Takeshi Kovacs, #1)",
               authors="Richard K. Morgan")
 
-        with patch.object(openlibrary.urllib.request, "urlopen", side_effect=_answers(
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
             {"docs": [{"key": "/works/OL1W", "title": "Altered Carbon", "cover_i": 7}]},
         )) as urlopen:
             result = self._fill(client, alice).get_json()
@@ -657,7 +893,7 @@ class TestCoverFill:
         _book(client, alice, title="O Estrangeiro", authors="Albert Camus")
 
         near_miss = {"docs": [{"key": "/works/OL2W", "title": "L'étranger", "cover_i": 9}]}
-        with patch.object(openlibrary.urllib.request, "urlopen",
+        with patch.object(book_http.urllib.request, "urlopen",
                           side_effect=_answers(near_miss, near_miss)):
             result = self._fill(client, alice).get_json()
 
@@ -669,7 +905,7 @@ class TestCoverFill:
         _book(client, alice, title="The Hobbit, or There and Back Again",
               authors="J.R.R. Tolkien")
 
-        with patch.object(openlibrary.urllib.request, "urlopen", side_effect=_answers(
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
             {"docs": []},
             {"docs": [{"key": "/works/OL27482W", "title": "The Hobbit", "cover_i": 14627509}]},
         )) as urlopen:
@@ -686,7 +922,7 @@ class TestCoverFill:
 
         clock = iter([0, 0, books_routes.COVER_BUDGET_SECONDS + 1] + [99] * 10)
         with patch.object(books_routes.time, "monotonic", side_effect=lambda: next(clock)), \
-                patch.object(openlibrary.urllib.request, "urlopen",
+                patch.object(book_http.urllib.request, "urlopen",
                              side_effect=lambda *a, **k: _respond_with({"docs": []})):
             result = self._fill(client, alice).get_json()
 
@@ -695,10 +931,10 @@ class TestCoverFill:
     def test_each_book_is_asked_about_once(self, client, alice):
         _book(client, alice, title="Nowhere to be found")
 
-        with patch.object(openlibrary.urllib.request, "urlopen",
+        with patch.object(book_http.urllib.request, "urlopen",
                           side_effect=_answers({"docs": []}, {"docs": []})):
             self._fill(client, alice)
-        with patch.object(openlibrary.urllib.request, "urlopen") as urlopen:
+        with patch.object(book_http.urllib.request, "urlopen") as urlopen:
             assert self._fill(client, alice).get_json()["checked"] == 0
         urlopen.assert_not_called()
 
@@ -707,7 +943,7 @@ class TestCoverFill:
         for i in range(books_routes.COVER_BATCH + 2):
             _book(client, alice, title=f"Book {i}")
 
-        with patch.object(openlibrary.urllib.request, "urlopen",
+        with patch.object(book_http.urllib.request, "urlopen",
                           side_effect=lambda *a, **k: _respond_with({"docs": []})):
             first = self._fill(client, alice).get_json()
             second = self._fill(client, alice).get_json()
@@ -720,7 +956,7 @@ class TestCoverFill:
         _book(client, alice, title="Dune", ol_work_key="OL893415W", cover_id=10)
         _book(client, alice, title="Dune (another edition)")
 
-        with patch.object(openlibrary.urllib.request, "urlopen", side_effect=_answers(
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
             {"docs": [{"key": "/works/OL893415W", "title": "Dune", "cover_i": 11}]},
         )):
             assert self._fill(client, alice).get_json()["found"] == 1
@@ -732,7 +968,7 @@ class TestCoverFill:
     def test_an_unreachable_open_library_leaves_books_unchecked(self, client, alice):
         _book(client, alice, title="x")
 
-        with patch.object(openlibrary.urllib.request, "urlopen",
+        with patch.object(book_http.urllib.request, "urlopen",
                           side_effect=urllib.error.URLError("down")):
             response = self._fill(client, alice)
 
@@ -742,8 +978,70 @@ class TestCoverFill:
     def test_only_the_callers_books_are_looked_up(self, client, alice, bob):
         _book(client, bob, title="Bob's")
 
-        with patch.object(openlibrary.urllib.request, "urlopen") as urlopen:
+        with patch.object(book_http.urllib.request, "urlopen") as urlopen:
             assert self._fill(client, alice).get_json() == {
                 "checked": 0, "found": 0, "remaining": 0,
             }
         urlopen.assert_not_called()
+
+    def test_a_close_title_by_the_same_author_is_taken(self, client, alice):
+        _book(client, alice, title="The Hobit", authors="J.R.R. Tolkien")
+
+        # The free-text search still runs, in case it has the exact title.
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
+            {"docs": [HOBBIT_HIT]}, {"docs": []},
+        )):
+            assert self._fill(client, alice).get_json()["found"] == 1
+        assert _listing(client, alice)[0]["cover_id"] == 14627509
+
+    def test_an_exact_title_beats_a_close_one(self, client, alice):
+        _book(client, alice, title="The Hobbit", authors="J.R.R. Tolkien")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
+            {"docs": [
+                {"key": "/works/OL2W", "title": "The Hobit",
+                 "author_name": ["J.R.R. Tolkien"], "cover_i": 1},
+                {**HOBBIT_HIT, "cover_i": 2},
+            ]},
+        )):
+            self._fill(client, alice)
+        assert _listing(client, alice)[0]["cover_id"] == 2
+
+    def test_a_close_title_by_someone_else_is_not_taken(self, client, alice):
+        _book(client, alice, title="The Hobit", authors="Someone Else")
+
+        other = {"docs": [HOBBIT_HIT]}
+        with patch.object(book_http.urllib.request, "urlopen",
+                          side_effect=_answers(other, other)):
+            assert self._fill(client, alice).get_json()["found"] == 0
+
+    def test_google_books_supplies_an_isbn_open_library_has_a_cover_for(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="A Wizard of Earthsea", authors="Ursula K. Le Guin")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
+            {"docs": []},
+            {"docs": []},
+            {"items": [GOOGLE_VOLUME]},
+            {"docs": [{"key": "/works/OL59844W", "title": "A Wizard of Earthsea",
+                       "cover_i": 8236472}]},
+        )) as urlopen:
+            assert self._fill(client, alice).get_json()["found"] == 1
+
+        assert "isbn=9780547773742" in urlopen.call_args.args[0].full_url
+        stored = _listing(client, alice)[0]
+        assert (stored["cover_id"], stored["ol_work_key"]) == (8236472, "OL59844W")
+
+    def test_a_failing_google_books_still_marks_the_book_checked(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="Nowhere to be found")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, DOWN),
+        )):
+            assert self._fill(client, alice).get_json()["checked"] == 1
+        assert _listing(client, alice)[0]["cover_checked"] is True

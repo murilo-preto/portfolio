@@ -12,7 +12,7 @@ A personal portfolio and **Namu** — a full-featured time management app built 
 | **Pomodoro Timer**   | 25-minute focus sessions integrated with TODO items                            |
 | **Finance Tracking** | Expense management                                                          |
 | **TODO Manager**     | Full CRUD with priority/status badges and Pomodoro integration                 |
-| **Bookshelf**        | Books read, reading and wanted; metadata from Open Library or a Goodreads import, never the books |
+| **Bookshelf**        | Books read, reading and wanted; metadata from Open Library (Google Books and Inventaire as fallbacks) or a Goodreads import, never the books |
 | **CSV Batch Import** | Import time and finance entries in bulk                                        |
 | **Dashboard**        | Weekly calendar views, category charts (bar/pie), quick stats                  |
 | **Authentication**   | JWT-based auth with httpOnly cookies and transparent token refresh             |
@@ -138,7 +138,7 @@ categories are invisible to another.
 | POST   | `/books`             | JWT  | Add a book (metadata only); 409 if that Open Library work is already shelved |
 | PATCH  | `/books/<id>`        | JWT  | Change any field; the status and date rules apply to the result |
 | DELETE | `/books/<id>`        | JWT  | Remove a book                                                |
-| GET    | `/books/search?q=`   | JWT  | Look a book up on Open Library (Flask calls it; nothing stored) |
+| GET    | `/books/search?q=`   | JWT  | Look a book up: Open Library, then Google Books and Inventaire, then close matches for a typo (Flask calls them; nothing stored) |
 | POST   | `/books/import/goodreads` | JWT | Shelve a Goodreads library export (`{csv}`); skips books already shelved |
 | POST   | `/books/covers/fill` | JWT  | Look up covers for the next 5 books without one; call until `remaining` is 0 |
 
@@ -175,7 +175,11 @@ portfolio/
 │   ├── category_admin.py       # Namespace-agnostic rename/delete/merge
 │   ├── finance_due.py          # Daily sweep completing planned finance entries
 │   ├── itau_pdf.py             # Statement PDF extraction
-│   ├── openlibrary.py          # Book search and cover lookup on Open Library: the only outbound call
+│   ├── book_lookup.py          # Book search and cover lookup across providers: the only outbound calls
+│   ├── book_http.py            # The one HTTP path to a provider: generic User-Agent, time budget
+│   ├── openlibrary.py          # Open Library, asked first
+│   ├── googlebooks.py          # Google Books fallback (needs GOOGLE_BOOKS_API_KEY)
+│   ├── inventaire.py           # Inventaire fallback, keyless and typo-tolerant
 │   ├── goodreads.py            # Maps a Goodreads library export to bookshelf rows
 │   ├── migrations/             # Forward-only schema migrations
 │   └── requirements.txt

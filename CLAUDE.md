@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **839 Python tests and 74
+integration, e2e — against the full stack. Expect **866 Python tests and 74
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -162,15 +162,22 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 - `flask-server/categories.py` — name normalizing, and the default categories
   seeded at registration. Those two lists must match what `mysql/schema.sql`
   seeds; a test asserts it, because the baseline is frozen and cannot follow
-- `flask-server/openlibrary.py` — the bookshelf's Open Library search, and the
-  app's **only outbound call to a third party**. It sends the search text and a
-  generic User-Agent, nothing about the user, with a 5 s timeout; a failure is a
-  502 and the page falls back to manual entry. It also finds covers for books
-  that arrived without one (`find_cover`), and takes a title hit only when the
-  title agrees: a placeholder beats another book's cover. `POST
-  /books/covers/fill` does 5 books per call under a 10 s budget, because a
-  lookup is up to three 5 s requests and gunicorn kills a worker at 30 s.
-  Tests patch `urlopen`, so no test reaches the network
+- `flask-server/book_lookup.py` — the bookshelf's book search and cover
+  lookup, and the app's **only outbound calls to third parties**. It asks
+  `openlibrary.py` first, then `googlebooks.py` (only when
+  `GOOGLE_BOOKS_API_KEY` is set: Google's keyless quota is zero), and when
+  nothing matches as typed, close matches: Open Library with wildcard prefixes
+  (it ignores Solr's `~`), then `inventaire.py`, ranked locally by word
+  similarity. Every request goes through `book_http.py`: the search text and a
+  generic User-Agent, nothing about the user, 5 s per request inside one
+  budget per lookup. A provider failure only moves on to the next; the search
+  is a 502 only when every provider failed, and the page falls back to manual
+  entry. `find_cover` takes an exact title, then a close title whose author
+  agrees, then an ISBN from Google Books: a placeholder beats another book's
+  cover. Only Open Library cover ids are stored. `POST /books/covers/fill`
+  does 5 books per call under a 10 s budget, because a lookup may take 15 s
+  and gunicorn kills a worker at 30 s. Tests patch `urlopen`, so no test
+  reaches the network
 - `flask-server/goodreads.py` — maps a Goodreads library export to bookshelf
   rows. Every row then goes through `routes/books.py`'s own validation. Odd
   optional cells are dropped, not fatal, and books already shelved are skipped,

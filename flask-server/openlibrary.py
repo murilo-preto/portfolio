@@ -1,32 +1,25 @@
-"""Book lookup against Open Library's public search API.
+"""Open Library's public search API: the bookshelf's first-choice provider.
 
-This is the app's only outbound call to a third party. It sends the search text
-and nothing else: no username, no account details, and a generic User-Agent.
-
-Kept free of `app` and the database so the bookshelf tests can patch `urlopen`
-here and never touch the network.
+It sends the search text and nothing else: no username, no account details, and
+a generic User-Agent (book_http.py). Which provider is asked when, and the
+fuzzy matching, live in book_lookup.py; this module only speaks Open Library.
 """
 
-import json
 import re
-import urllib.error
-import urllib.parse
-import urllib.request
+
+from book_http import SearchUnavailable, as_int, book_row, get_json  # noqa: F401
 
 SEARCH_URL = "https://openlibrary.org/search.json"
-TIMEOUT_SECONDS = 5
 RESULT_LIMIT = 10
-USER_AGENT = "Namu/1.0"
+# The fuzzy pass casts a wider net, then book_lookup ranks and trims it.
+FUZZY_CANDIDATES = 30
 FIELDS = (
     "key,title,author_name,first_publish_year,cover_i,number_of_pages_median"
 )
+COVER_FIELDS = "key,title,author_name,cover_i"
 
-MIN_QUERY_LENGTH = 2
-MAX_QUERY_LENGTH = 200
-
-
-class SearchUnavailable(Exception):
-    """Open Library could not be reached, or answered with something unusable."""
+# Lower-cased so Solr never reads a word of the query as an operator.
+_OPERATORS = {"and", "or", "not", "to"}
 
 
 def isbn_in(query):
@@ -39,10 +32,11 @@ def isbn_in(query):
     return None
 
 
-def _int(value):
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
+def work_key_of(doc):
+    key = doc.get("key")
+    if isinstance(key, str) and key.startswith("/works/"):
+        return key[len("/works/"):][:32] or None
+    return None
 
 
 def normalize(doc, isbn=None):
@@ -52,113 +46,87 @@ def normalize(doc, isbn=None):
     order, so the first one is usually some translation. A result therefore
     carries an ISBN only when the search was for one, and then it is that one.
     """
-    key = doc.get("key")
-    work_key = None
-    if isinstance(key, str) and key.startswith("/works/"):
-        work_key = key[len("/works/"):][:32] or None
-
-    authors = doc.get("author_name")
-    if isinstance(authors, list):
-        authors = ", ".join(a for a in authors if isinstance(a, str))[:500] or None
-    else:
-        authors = None
-
-    title = doc.get("title")
-    pages = _int(doc.get("number_of_pages_median"))
-    cover_id = _int(doc.get("cover_i"))
-    return {
-        "title": title[:255] if isinstance(title, str) else "",
-        "authors": authors,
-        "published_year": _int(doc.get("first_publish_year")),
-        "isbn": isbn,
-        "pages": pages if pages is not None and 0 < pages <= 65535 else None,
-        "ol_work_key": work_key,
-        "cover_id": cover_id if cover_id is not None and cover_id > 0 else None,
-    }
-
-
-def _docs(params):
-    """GET search.json with `params`; the list of docs. Raises SearchUnavailable."""
-    url = f"{SEARCH_URL}?" + urllib.parse.urlencode(params)
-    request = urllib.request.Request(
-        url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+    return book_row(
+        doc.get("title"),
+        authors=doc.get("author_name"),
+        published_year=doc.get("first_publish_year"),
+        isbn=isbn,
+        pages=doc.get("number_of_pages_median"),
+        ol_work_key=work_key_of(doc),
+        cover_id=doc.get("cover_i"),
     )
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
-        raise SearchUnavailable(str(e)) from e
 
+
+def _docs(params, deadline=None):
+    """GET search.json with `params`; the list of docs. Raises SearchUnavailable."""
+    payload = get_json(SEARCH_URL, params, deadline)
     docs = payload.get("docs") if isinstance(payload, dict) else None
     if not isinstance(docs, list):
         raise SearchUnavailable("Unexpected response shape")
     return [doc for doc in docs if isinstance(doc, dict)]
 
 
-def search(query):
+def search(query, deadline=None):
     """Up to RESULT_LIMIT normalized results for `query`. Raises SearchUnavailable."""
-    docs = _docs({"q": query, "limit": RESULT_LIMIT, "fields": FIELDS})
+    docs = _docs({"q": query, "limit": RESULT_LIMIT, "fields": FIELDS}, deadline)
     isbn = isbn_in(query)
     results = [normalize(doc, isbn) for doc in docs]
     return [r for r in results if r["title"]]
 
 
-# ─── Cover lookup for books that arrived without one ─────────────────────────
+def fuzzy_query(query):
+    """A looser form of `query`, or None when there is nothing to loosen.
 
-_SERIES = re.compile(r"\s*\([^()]*#[^()]*\)\s*$")
-
-
-def _plain_title(title):
-    """The title without a Goodreads series suffix or a subtitle, for searching."""
-    title = _SERIES.sub("", title)
-    return title.split(":")[0].strip()
-
-
-def _comparable(title):
-    """Lower-case letters and digits only, accents kept, for a loose match."""
-    return "".join(ch for ch in title.casefold() if ch.isalnum())
-
-
-def _titles_match(ours, theirs):
-    a, b = _comparable(_plain_title(ours)), _comparable(_plain_title(theirs))
-    return bool(a) and bool(b) and (a == b or a.startswith(b) or b.startswith(a))
-
-
-def _match(doc):
-    cover_id = _int(doc.get("cover_i"))
-    key = doc.get("key")
-    work_key = None
-    if isinstance(key, str) and key.startswith("/works/"):
-        work_key = key[len("/works/"):][:32] or None
-    return (cover_id if cover_id and cover_id > 0 else None), work_key
-
-
-def find_cover(title, authors, isbn):
-    """(cover_id, work_key) for a book, or (None, None) when nothing fits.
-
-    An ISBN is an exact match, so its hit is taken as is. Otherwise it searches
-    by title and first author, then by free text, and takes a hit only if its
-    title agrees, so a
-    near miss leaves the placeholder rather than another book's cover. Raises
-    SearchUnavailable when Open Library cannot be asked at all.
+    Open Library's search ignores Solr's `~` edit-distance syntax but honours
+    trailing wildcards, so each word of four letters or more is cut to its
+    first half (at least three letters) and given a `*`: "hobit tolkein"
+    becomes "hob* tol*". That forgives a typo anywhere past the cut, and the
+    caller ranks the much wider set of hits by how close they really are.
+    Words under three letters are dropped, as a typo there leaves nothing to
+    anchor on.
     """
-    if isbn:
-        docs = _docs({"isbn": isbn, "limit": 1, "fields": "key,title,cover_i"})
-        if docs:
-            cover_id, work_key = _match(docs[0])
-            if cover_id:
-                return cover_id, work_key
+    if isbn_in(query):
+        return None
+    words = [w.lower() for w in re.findall(r"\w+", query)]
+    parts = []
+    for word in words:
+        if len(word) < 3 or word in _OPERATORS:
+            continue
+        if len(word) >= 4:
+            word = word[:max(3, len(word) // 2)] + "*"
+        parts.append(word)
+    if not any(p.endswith("*") for p in parts):
+        return None
+    return " ".join(parts)
 
-    author = authors.split(",")[0].strip() if authors else ""
-    fields = {"limit": 5, "fields": "key,title,cover_i"}
-    by_field = {"title": _plain_title(title), **({"author": author} if author else {})}
-    # The fielded search wants the title as Open Library has it, so a longer
-    # Goodreads title ("The Hobbit, or There and Back Again") finds nothing;
-    # the free-text search is looser. Both hits must pass the title check.
-    for params in (by_field, {"q": f"{_plain_title(title)} {author}".strip()}):
-        for doc in _docs({**params, **fields}):
-            if isinstance(doc.get("title"), str) and _titles_match(title, doc["title"]):
-                cover_id, work_key = _match(doc)
-                if cover_id:
-                    return cover_id, work_key
-    return None, None
+
+def fuzzy_search(query, deadline=None):
+    """Candidates for a query the exact search found nothing for. Unranked."""
+    loose = fuzzy_query(query)
+    if loose is None:
+        return []
+    docs = _docs(
+        {"q": loose, "limit": FUZZY_CANDIDATES, "fields": FIELDS}, deadline
+    )
+    results = [normalize(doc) for doc in docs]
+    return [r for r in results if r["title"]]
+
+
+# ─── Covers ──────────────────────────────────────────────────────────────────
+
+
+def cover_of(doc):
+    """(cover_id, work_key) of a search doc; cover_id is None when it has none."""
+    cover_id = as_int(doc.get("cover_i"))
+    return (cover_id if cover_id and cover_id > 0 else None), work_key_of(doc)
+
+
+def cover_by_isbn(isbn, deadline=None):
+    """(cover_id, work_key) of the edition with this ISBN, or (None, None)."""
+    docs = _docs({"isbn": isbn, "limit": 1, "fields": COVER_FIELDS}, deadline)
+    return cover_of(docs[0]) if docs else (None, None)
+
+
+def cover_candidates(params, deadline=None):
+    """A few docs for a cover search; `params` is a fielded or free-text query."""
+    return _docs({**params, "limit": 5, "fields": COVER_FIELDS}, deadline)

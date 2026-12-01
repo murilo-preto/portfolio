@@ -1,9 +1,10 @@
 """The bookshelf: books a user has read, is reading or wants to read.
 
-Metadata only, never the books themselves. A book usually starts as an Open
-Library search hit (GET /books/search, through openlibrary.py), which the page
-pre-fills into the form; every field stays editable, and a book can be typed in
-by hand with no Open Library key at all.
+Metadata only, never the books themselves. A book usually starts as a search
+hit (GET /books/search, through book_lookup.py: Open Library first, then other
+providers and close matches), which the page pre-fills into the form; every
+field stays editable, and a book can be typed in by hand with no Open Library
+key at all.
 
 Every value is checked here before the database sees it, so bad input gets a
 400 that says what is wrong rather than a 500 from a constraint. The rules about
@@ -24,6 +25,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from mysql.connector import Error, errorcode
 
 from users import resolve_user_id
+import book_lookup
 import goodreads
 import openlibrary
 
@@ -47,11 +49,11 @@ MAX_COVER_ID = 4294967295
 MAX_IMPORT_CHARS = 5_000_000
 MAX_IMPORT_ROWS = 5000
 
-# Books looked up per POST /books/covers/fill. A lookup is up to three Open
-# Library requests of TIMEOUT_SECONDS each, so a slow Open Library could make
-# five of them outlast gunicorn's 30 s worker timeout. No new lookup starts
-# after COVER_BUDGET_SECONDS; the last one may still take a full lookup's
-# worth, which keeps the worst case at 10 + 15 = 25 s.
+# Books looked up per POST /books/covers/fill. A lookup can take up to
+# book_lookup.LOOKUP_BUDGET_SECONDS (15), so a slow provider could make five
+# of them outlast gunicorn's 30 s worker timeout. No new lookup starts after
+# COVER_BUDGET_SECONDS; the last one may still take a full lookup's worth,
+# which keeps the worst case at 10 + 15 = 25 s.
 COVER_BATCH = 5
 COVER_BUDGET_SECONDS = 10
 
@@ -415,8 +417,10 @@ def delete_book(book_id):
 @jwt_required()
 def search_books():
     """
-    Look a book up on Open Library by title, author or ISBN.
+    Look a book up by title, author or ISBN.
 
+    Open Library first; when it has nothing or cannot be reached, the other
+    providers, then close matches for a mistyped query (see book_lookup.py).
     Nothing is stored; the results only pre-fill the add form. The page asks
     on submit rather than per keystroke, so the default per-account limit is
     plenty.
@@ -425,26 +429,26 @@ def search_books():
 
     Returns:
         200: {"results": [{title, authors, published_year, isbn, pages,
-                           ol_work_key, cover_id}, ...]}
+                           ol_work_key, cover_id}, ...],
+              "source": "Open Library" | "Google Books" | "Inventaire" | null,
+              "close_matches": bool}
         400: Query missing, too short or too long
-        502: Open Library unreachable or answered with something unusable
+        502: No provider reachable, or none answered with something usable
     """
     query = (request.args.get("q") or "").strip()
-    if not openlibrary.MIN_QUERY_LENGTH <= len(query) <= openlibrary.MAX_QUERY_LENGTH:
-        return jsonify({
-            "error": (
-                f"Search for between {openlibrary.MIN_QUERY_LENGTH} and "
-                f"{openlibrary.MAX_QUERY_LENGTH} characters"
-            )
-        }), 400
+    low, high = book_lookup.MIN_QUERY_LENGTH, book_lookup.MAX_QUERY_LENGTH
+    if not low <= len(query) <= high:
+        return jsonify(
+            {"error": f"Search for between {low} and {high} characters"}
+        ), 400
 
     try:
-        results = openlibrary.search(query)
-    except openlibrary.SearchUnavailable as e:
-        logger.warning(f"Open Library search failed: {e}")
+        found = book_lookup.search(query)
+    except book_lookup.SearchUnavailable as e:
+        logger.warning(f"Book search failed: {e}")
         return jsonify({"error": "Book search is unavailable"}), 502
 
-    return jsonify({"results": results}), 200
+    return jsonify(found), 200
 
 
 @books_bp.route("/books/import/goodreads", methods=["POST"])
@@ -584,11 +588,11 @@ def fill_covers():
         if looked_up and time.monotonic() > deadline:
             break
         try:
-            cover_id, work_key = openlibrary.find_cover(
+            cover_id, work_key = book_lookup.find_cover(
                 book["title"], book["authors"], book["isbn"]
             )
-        except openlibrary.SearchUnavailable as e:
-            logger.warning(f"Open Library cover lookup failed: {e}")
+        except book_lookup.SearchUnavailable as e:
+            logger.warning(f"Cover lookup failed: {e}")
             if not looked_up:
                 return jsonify({"error": "Book search is unavailable"}), 502
             break

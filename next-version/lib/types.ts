@@ -166,11 +166,23 @@ export interface Book {
   finished_on: string | null;
 }
 
-/** An Open Library search hit, shaped like the fields a book can hold. */
+/**
+ * A search hit, shaped like the fields a book can hold. Only Open Library hits
+ * carry `ol_work_key` and `cover_id`; the fallback providers leave them null.
+ */
 export type BookSearchResult = Omit<
   Book,
   "id" | "cover_checked" | "status" | "started_on" | "finished_on"
 >;
+
+/** What GET /api/books/search answers. */
+export interface BookSearchResponse {
+  results: BookSearchResult[];
+  /** The provider that answered; null when none had anything. */
+  source: "Open Library" | "Google Books" | "Inventaire" | null;
+  /** Nothing matched as typed; these are the nearest hits instead. */
+  close_matches: boolean;
+}
 
 /** What POST /api/books/import/goodreads reports. `line` is the CSV line. */
 export interface BookImportResult {
