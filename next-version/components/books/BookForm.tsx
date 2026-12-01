@@ -11,9 +11,11 @@ export function BookForm({
   submitLabel,
   onSubmit,
   onCancel,
+  cancelLabel = "Cancel",
 }: {
   initial: FormValues;
   submitLabel: string;
+  cancelLabel?: string;
   onSubmit: (form: FormValues) => Promise<boolean>;
   onCancel: () => void;
 }) {
@@ -124,7 +126,7 @@ export function BookForm({
           {busy ? "…" : submitLabel}
         </button>
         <button type="button" onClick={onCancel} className={GHOST_BUTTON_CLASS}>
-          Cancel
+          {cancelLabel}
         </button>
       </div>
     </form>

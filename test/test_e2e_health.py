@@ -373,16 +373,24 @@ class TestThemeVariantIsUserControlled:
 
     @pytest.fixture(scope="class")
     def stylesheet(self):
-        """The compiled CSS bundle, fetched the way a browser would."""
+        """Every stylesheet the page links, fetched the way a browser would.
+
+        All of them, not the first: Next splits the CSS into hashed chunks
+        (the fonts' own among them), and their order in the page follows the
+        build, so globals.css is not reliably the first link.
+        """
         page = requests.get(f"{NEXTJS_URL}/namu", timeout=15)
         assert page.status_code == 200, page.status_code
 
-        hrefs = re.findall(r'href="(/_next/static/[^"]+\.css)"', page.text)
+        hrefs = list(dict.fromkeys(re.findall(r'href="(/_next/static/[^"]+\.css)"', page.text)))
         assert hrefs, "No stylesheet linked from the page"
 
-        css = requests.get(f"{NEXTJS_URL}{hrefs[0]}", timeout=15)
-        assert css.status_code == 200, css.status_code
-        return css.text
+        sheets = []
+        for href in hrefs:
+            css = requests.get(f"{NEXTJS_URL}{href}", timeout=15)
+            assert css.status_code == 200, (href, css.status_code)
+            sheets.append(css.text)
+        return "\n".join(sheets)
 
     def test_dark_utilities_are_scoped_to_the_theme_attribute(self, stylesheet):
         assert "[data-theme=dark]" in stylesheet or (

@@ -42,7 +42,7 @@ function DrawnCover({
   const large = size === "L";
   return (
     <div
-      className={`${FRAME[size]} relative overflow-hidden flex flex-col`}
+      className={`${FRAME[size]} @container relative overflow-hidden flex flex-col`}
       style={{ background: `var(--chart-${paletteSlot(title)})`, color: "var(--chart-on)" }}
       aria-hidden="true"
     >
@@ -52,7 +52,7 @@ function DrawnCover({
           <div className="h-px bg-current opacity-40 mb-[10%]" />
           <p
             className={`font-serif font-semibold leading-tight line-clamp-5 break-words ${
-              large ? "text-2xl" : "text-[clamp(0.7rem,1.6vw,1rem)]"
+              large ? "text-2xl" : "text-[clamp(0.6rem,10.5cqw,1rem)]"
             }`}
           >
             {main}
@@ -60,7 +60,7 @@ function DrawnCover({
           {series && (
             <p
               className={`mt-1.5 uppercase tracking-wider opacity-75 line-clamp-2 ${
-                large ? "text-xs" : "text-[0.6rem]"
+                large ? "text-xs" : "text-[clamp(0.5rem,6cqw,0.6rem)]"
               }`}
             >
               {series}
@@ -71,7 +71,7 @@ function DrawnCover({
             {authors && (
               <p
                 className={`uppercase tracking-[0.12em] opacity-85 line-clamp-2 ${
-                  large ? "text-xs" : "text-[0.62rem]"
+                  large ? "text-xs" : "text-[clamp(0.5rem,6.5cqw,0.62rem)]"
                 }`}
               >
                 {authors}

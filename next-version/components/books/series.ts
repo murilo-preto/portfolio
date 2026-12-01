@@ -87,11 +87,21 @@ export function shelfItems(books: Book[]): ShelfItem[] {
       kind: "series",
       key: series.key,
       name: group.name,
-      books: [...group.books].sort(
-        (a, b) =>
-          (seriesOf(a.title)?.number ?? Infinity) - (seriesOf(b.title)?.number ?? Infinity),
-      ),
+      books: [...group.books].sort(bySeriesNumber),
     });
   }
   return items;
+}
+
+/** Series order: by the number in the title, unnumbered books last. */
+function bySeriesNumber(a: Book, b: Book): number {
+  return (seriesOf(a.title)?.number ?? Infinity) - (seriesOf(b.title)?.number ?? Infinity);
+}
+
+/**
+ * Every book of one series, whatever shelf it is on, in series order. The
+ * shelf stacks a series per shelf; its panel shows the whole of it.
+ */
+export function seriesBooks(books: Book[], key: string): Book[] {
+  return books.filter((b) => seriesOf(b.title)?.key === key).sort(bySeriesNumber);
 }

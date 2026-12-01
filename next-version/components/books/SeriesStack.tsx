@@ -1,16 +1,20 @@
 "use client";
 
-import { Layers } from "lucide-react";
 import type { Book } from "@/lib/types";
 import { Cover } from "./Cover";
 
+/** Covers shown in the box before the rest are counted as "+N". */
+const SHOWN = 4;
+
 /**
- * A series on the shelf, as one stack: the first book on top, the next two
- * peeking out behind. Hovering fans the stack open like a hand of cards;
- * clicking opens the series' own panel with every book in it.
+ * A series on the shelf, as a box set two grid columns wide: a recessed box
+ * with the first few covers cascading along its ledge, first book in front,
+ * and the series' name underneath. Hovering lifts the covers one after
+ * another; clicking opens the series' panel.
  *
- * Each transform is written out in full because Tailwind only generates
- * classes it can read in the source.
+ * The box is as tall as a single cover in the next column. An invisible
+ * spacer, one column wide and shaped like a cover, sets that height, so the
+ * tile lines up with its neighbours whatever the grid's width.
  */
 export function SeriesStack({
   name,
@@ -23,87 +27,104 @@ export function SeriesStack({
   index: number;
   onOpen: () => void;
 }) {
-  const [top, second, third] = books;
+  const shown = books.slice(0, SHOWN);
+  const more = books.length - shown.length;
   const authors = [...new Set(books.map((b) => b.authors).filter(Boolean))].join(", ");
 
   return (
     <li
-      className="group relative animate-rise"
+      className="group relative col-span-3 sm:col-span-2 animate-rise"
       style={{ animationDelay: `${Math.min(index * 18, 360)}ms` }}
     >
       <button
         type="button"
         onClick={onOpen}
         aria-label={`${name}, a series of ${books.length} books`}
-        className="relative block w-full aspect-[2/3] text-left outline-none rounded-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--color-strong)]"
+        className="block w-full text-left outline-none"
       >
-        {third && (
-          <div
+        <span className="grid grid-cols-3 sm:grid-cols-2 gap-x-4">
+          <span className="col-start-1 row-start-1 aspect-[2/3]" aria-hidden="true" />
+          <span
             className={
-              "absolute inset-0 origin-bottom rounded-md overflow-hidden brightness-75 " +
-              "shadow-[0_2px_6px_rgb(0_0_0/0.25)] " +
-              "[transform:translate(10px,-10px)_rotate(4deg)] " +
-              "transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] " +
-              "motion-safe:group-hover:[transform:translate(34%,-4px)_rotate(14deg)] " +
-              "motion-safe:group-has-[:focus-visible]:[transform:translate(34%,-4px)_rotate(14deg)]"
+              "col-span-full col-start-1 row-start-1 relative block overflow-hidden rounded-lg [container-type:size] " +
+              "border border-default bg-surface-inset " +
+              "shadow-[inset_0_2px_6px_rgb(0_0_0/0.08)] transition-colors duration-300 " +
+              "group-hover:border-strong " +
+              "group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-offset-2 " +
+              "group-has-[:focus-visible]:ring-[var(--color-strong)]"
             }
-            aria-hidden="true"
           >
-            <Cover coverId={third.cover_id} title={third.title} authors={third.authors} size="M" />
-          </div>
-        )}
-        {second && (
-          <div
-            className={
-              "absolute inset-0 origin-bottom rounded-md overflow-hidden brightness-90 " +
-              "shadow-[0_2px_6px_rgb(0_0_0/0.25)] " +
-              "[transform:translate(5px,-5px)_rotate(2deg)] " +
-              "transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] " +
-              "motion-safe:group-hover:[transform:translate(17%,-2px)_rotate(7deg)] " +
-              "motion-safe:group-has-[:focus-visible]:[transform:translate(17%,-2px)_rotate(7deg)]"
-            }
-            aria-hidden="true"
-          >
-            <Cover
-              coverId={second.cover_id}
-              title={second.title}
-              authors={second.authors}
-              size="M"
+            {/* The ledge the books stand on. */}
+            <span
+              className="absolute inset-x-0 bottom-0 h-[7%] border-t border-default bg-surface-hover"
+              aria-hidden="true"
             />
-          </div>
-        )}
-        <div
-          className={
-            "absolute inset-0 origin-bottom rounded-md overflow-hidden " +
-            "shadow-[0_2px_8px_rgb(0_0_0/0.3)] " +
-            "transition-[transform,box-shadow] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] " +
-            "group-hover:shadow-[0_18px_30px_-8px_rgb(0_0_0/0.45)] " +
-            "motion-safe:group-hover:[transform:translate(-6%,-6px)_rotate(-3deg)] " +
-            "motion-safe:group-has-[:focus-visible]:[transform:translate(-6%,-6px)_rotate(-3deg)]"
-          }
-        >
-          <Cover coverId={top.cover_id} title={top.title} authors={top.authors} size="M" />
-          <div className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
 
-          {/* The series' name, over a scrim, once the stack fans open. */}
-          <div
-            className={
-              "absolute inset-0 flex flex-col justify-end p-2.5 sm:p-3 text-white " +
-              "bg-gradient-to-t from-black/95 via-black/65 to-transparent " +
-              "opacity-0 transition-opacity duration-300 " +
-              "group-hover:opacity-100 group-has-[:focus-visible]:opacity-100"
-            }
-          >
-            <p className="font-semibold text-sm leading-snug line-clamp-3">{name}</p>
-            {authors && <p className="text-xs text-white/80 mt-0.5 line-clamp-2">{authors}</p>}
-            <p className="text-[0.7rem] text-white/65 mt-1.5">Open the series ›</p>
-          </div>
-        </div>
+            {/* About one cover's width per book, centred: a short set stands
+                together with small gaps, and only a long one overlaps, once
+                the cap is reached. */}
+            {/* Sized in container units, not aspect-ratio: an aspect ratio
+                would hand the width cap on to the height and shrink the
+                covers. A cover is 84cqh tall, so 0.72 of that per book. */}
+            <span
+              className="absolute left-1/2 -translate-x-1/2 top-[9%] bottom-[7%]"
+              style={{ width: `min(86cqw, ${(shown.length * 0.72 * 84).toFixed(1)}cqh)` }}
+              aria-hidden="true"
+            >
+              {shown.map((book, i) => {
+                // Spread from the left edge to the right one: left by a share
+                // of the box, then back by the same share of the cover.
+                const k = shown.length === 1 ? 0 : i / (shown.length - 1);
+                return (
+                  <span
+                    key={book.id}
+                    className="absolute bottom-0 h-full aspect-[2/3]"
+                    style={{
+                      left: `${k * 100}%`,
+                      // Each book further back stands a little smaller and in
+                      // shade, so the set reads as depth, not a crowded row.
+                      transform: `translateX(-${k * 100}%) scale(${1 - i * 0.07})`,
+                      transformOrigin: "bottom right",
+                      filter: i ? `brightness(${1 - i * 0.1})` : undefined,
+                      zIndex: shown.length - i,
+                    }}
+                  >
+                    <span
+                      className={
+                        "relative block h-full overflow-hidden rounded-[5px] " +
+                        "shadow-[4px_0_10px_-2px_rgb(0_0_0/0.35)] " +
+                        "transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] " +
+                        "motion-safe:group-hover:-translate-y-[6%] " +
+                        "motion-safe:group-has-[:focus-visible]:-translate-y-[6%]"
+                      }
+                      style={{ transitionDelay: `${i * 45}ms` }}
+                    >
+                      <Cover
+                        coverId={book.cover_id}
+                        title={book.title}
+                        authors={book.authors}
+                        size="M"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
+                    </span>
+                  </span>
+                );
+              })}
+            </span>
 
-        {/* How many books the stack holds. */}
-        <span className="absolute -top-2 -right-2 z-10 flex items-center gap-1 rounded-full bg-invert text-invert-fg px-2 py-0.5 text-[0.7rem] font-semibold tabular-nums shadow-md">
-          <Layers size={11} aria-hidden="true" />
-          {books.length}
+            {more > 0 && (
+              <span className="absolute right-2 top-2 z-10 rounded-full bg-invert text-invert-fg px-2 py-0.5 text-[0.7rem] font-semibold tabular-nums shadow-md">
+                +{more}
+              </span>
+            )}
+          </span>
+        </span>
+
+        <span className="block mt-2.5 px-0.5">
+          <span className="block text-sm font-medium leading-snug line-clamp-2">{name}</span>
+          <span className="block text-xs text-muted truncate mt-0.5">
+            {books.length} books{authors && ` · ${authors}`}
+          </span>
         </span>
       </button>
     </li>

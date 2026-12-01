@@ -3,7 +3,7 @@
  * The titles below are shapes found in a real Goodreads export.
  */
 import { describe, expect, it } from "vitest";
-import { seriesOf, shelfItems } from "@/components/books/series";
+import { seriesBooks, seriesOf, shelfItems } from "@/components/books/series";
 import type { Book } from "@/lib/types";
 
 function book(id: number, title: string): Book {
@@ -77,5 +77,17 @@ describe("shelfItems", () => {
   it("leaves a lone series book as a plain book", () => {
     const items = shelfItems([book(1, "Dune (Dune, #1)")]);
     expect(items).toEqual([{ kind: "book", book: expect.objectContaining({ id: 1 }) }]);
+  });
+});
+
+describe("seriesBooks", () => {
+  it("gathers one series from every shelf, in series order", () => {
+    const books: Book[] = [
+      { ...book(1, "Soulsmith (Cradle, #2)"), status: "reading" },
+      book(2, "The Great Gatsby"),
+      { ...book(3, "Blackflame (Cradle, #3)"), status: "want" },
+      book(4, "Unsouled (Cradle, #1)"),
+    ];
+    expect(seriesBooks(books, "cradle").map((b) => b.id)).toEqual([4, 1, 3]);
   });
 });

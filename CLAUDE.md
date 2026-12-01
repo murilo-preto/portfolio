@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **866 Python tests and 104
+integration, e2e — against the full stack. Expect **866 Python tests and 121
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -211,10 +211,18 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
     never the books. Covers load from `/api/books/covers/<id>-<S|M|L>.jpg`
     (build the URL with `lib/cover-url.ts`), never from covers.openlibrary.org
     directly; search goes through Flask. The shelf's parts are in
-    `components/books/`: series stacks come from titles (`series.ts`, pure and
-    unit-tested), and a cover grows into its detail panel through
+    `components/books/`: series come from titles (`series.ts`, pure and
+    unit-tested), the filter, sort, year grouping and stats are in `shelf.ts`
+    (likewise). On the shelf a series is a box set two columns wide
+    (`SeriesStack.tsx`) holding that shelf's books only; its panel
+    (`SeriesPanel.tsx`) shows the whole series from every shelf. A series
+    never splits across year groups: under Recent it sits in the year its
+    latest book was finished, under Year (publication) in the year it began.
+    A cover grows into its
+    detail panel through
     framer-motion's shared `layoutId`. The panels (`Sheet.tsx`) are not native
-    `<dialog>`s, because the top layer is out of that animation's reach
+    `<dialog>`s, because the top layer is out of that animation's reach; Add
+    and Import open in them too. Notices go through `Toast.tsx`
 - `app/api/` — Next.js API routes proxying to Flask
 - `components/` — shared UI components (`BatchImportModal`, `BatchGenerateModal`, `ImageCarousel`, `LogoutButton`)
 - `__tests__/` — Vitest suite for the route handlers, server-side helpers and DOM-free frontend logic (e.g. `calendarSelection.ts`)

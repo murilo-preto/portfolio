@@ -39,7 +39,8 @@ export function Sheet({
     // state (lifted, details showing) once the panel closes.
     const previous = document.activeElement as HTMLElement | null;
     const restore = previous?.matches(":focus-visible") ?? false;
-    panelRef.current?.focus();
+    // A child's autoFocus (the add panel's search box) has already run: keep it.
+    if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
 
