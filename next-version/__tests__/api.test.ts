@@ -484,3 +484,179 @@ describe("category and tag listing proxies", () => {
     expect(response.status).toBe(502);
   });
 });
+
+describe("book proxies", () => {
+  /**
+   * The bookshelf routes are thin forwards like the rest. What matters here is
+   * that each carries the caller's token to the right Flask path, hands the
+   * body over untouched, and relays the search query encoded — never that it
+   * checks a book, which is Flask's job.
+   */
+  function forwarded() {
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0];
+    return {
+      url: String(url),
+      init: init as RequestInit,
+      headers: (init as RequestInit).headers as Record<string, string>,
+    };
+  }
+
+  it("refuses without a cookie, and never reaches Flask", async () => {
+    const { GET } = await import("@/app/api/books/route");
+    const response = await GET();
+
+    expect(response.status).toBe(401);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("lists with the bearer token", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockResolvedValue(
+      flaskJson(200, { books: [] }) as unknown as Response,
+    );
+
+    const { GET } = await import("@/app/api/books/route");
+    const response = await GET();
+
+    expect(response.status).toBe(200);
+    const { url, init, headers } = forwarded();
+    expect(url).toBe(`${FLASK}/books`);
+    expect(init.method).toBe("GET");
+    expect(headers.Authorization).toBe("Bearer stored-token");
+  });
+
+  it("creates with the body passed through untouched", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockResolvedValue(
+      flaskJson(400, { error: "title must be between 1 and 255 characters" }) as unknown as Response,
+    );
+    // Invalid by Flask's rules, on purpose: the proxy must not judge it.
+    const body = { title: "", status: "finished", pages: -1 };
+
+    const { POST } = await import("@/app/api/books/route");
+    const response = await POST(jsonRequest("http://localhost:5000/api/books", body));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "title must be between 1 and 255 characters",
+    });
+    const { url, init } = forwarded();
+    expect(url).toBe(`${FLASK}/books`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual(body);
+  });
+
+  it("routes PATCH and DELETE to the book's id", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockImplementation(
+      async () => flaskJson(200, { message: "ok" }) as unknown as Response,
+    );
+    const params = Promise.resolve({ id: "42" });
+
+    const { PATCH, DELETE } = await import("@/app/api/books/[id]/route");
+    await PATCH(
+      new Request("http://localhost:5000/api/books/42", {
+        method: "PATCH",
+        body: JSON.stringify({ status: "reading" }),
+      }),
+      { params },
+    );
+    await DELETE(
+      new Request("http://localhost:5000/api/books/42", { method: "DELETE" }),
+      { params },
+    );
+
+    const calls = vi.mocked(global.fetch).mock.calls;
+    expect(String(calls[0][0])).toBe(`${FLASK}/books/42`);
+    expect((calls[0][1] as RequestInit).method).toBe("PATCH");
+    expect(JSON.parse((calls[0][1] as RequestInit).body as string)).toEqual({
+      status: "reading",
+    });
+    expect(String(calls[1][0])).toBe(`${FLASK}/books/42`);
+    expect((calls[1][1] as RequestInit).method).toBe("DELETE");
+  });
+
+  it("relays the search query encoded, and nothing else", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockResolvedValue(
+      flaskJson(200, { results: [] }) as unknown as Response,
+    );
+
+    const { GET } = await import("@/app/api/books/search/route");
+    await GET(
+      new Request(
+        "http://localhost:5000/api/books/search?q=le%20guin%20%26%20co&limit=999",
+      ),
+    );
+
+    const { url, headers } = forwarded();
+    expect(url).toBe(`${FLASK}/books/search?q=le%20guin%20%26%20co`);
+    expect(headers.Authorization).toBe("Bearer stored-token");
+  });
+
+  it("relays a search outage as Flask reported it", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockResolvedValue(
+      flaskJson(502, { error: "Book search is unavailable" }) as unknown as Response,
+    );
+
+    const { GET } = await import("@/app/api/books/search/route");
+    const response = await GET(
+      new Request("http://localhost:5000/api/books/search?q=dune"),
+    );
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "Book search is unavailable" });
+  });
+});
+
+describe("book import and cover proxies", () => {
+  it("forwards a Goodreads export untouched", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockResolvedValue(
+      flaskJson(200, { imported: 1, skipped: [], failed: [] }) as unknown as Response,
+    );
+    const body = { csv: "Title,Author,Exclusive Shelf\nDune,Frank Herbert,read\n" };
+
+    const { POST } = await import("@/app/api/books/import/goodreads/route");
+    const response = await POST(
+      jsonRequest("http://localhost:5000/api/books/import/goodreads", body),
+    );
+
+    expect(response.status).toBe(200);
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(url)).toBe(`${FLASK}/books/import/goodreads`);
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual(body);
+    expect(((init as RequestInit).headers as Record<string, string>).Authorization).toBe(
+      "Bearer stored-token",
+    );
+  });
+
+  it("asks Flask for the next batch of covers, with no body", async () => {
+    cookieJar.set("access_token", "stored-token");
+    vi.mocked(global.fetch).mockResolvedValue(
+      flaskJson(200, { checked: 5, found: 3, remaining: 12 }) as unknown as Response,
+    );
+
+    const { POST } = await import("@/app/api/books/covers/fill/route");
+    const response = await POST(
+      new Request("http://localhost:5000/api/books/covers/fill", { method: "POST" }),
+    );
+
+    expect(await response.json()).toEqual({ checked: 5, found: 3, remaining: 12 });
+    const [url, init] = vi.mocked(global.fetch).mock.calls[0];
+    expect(String(url)).toBe(`${FLASK}/books/covers/fill`);
+    expect((init as RequestInit).method).toBe("POST");
+    expect((init as RequestInit).body).toBeUndefined();
+  });
+
+  it("refuses the import without a cookie, and never reaches Flask", async () => {
+    const { POST } = await import("@/app/api/books/import/goodreads/route");
+    const response = await POST(
+      jsonRequest("http://localhost:5000/api/books/import/goodreads", { csv: "x" }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});

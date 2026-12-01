@@ -248,6 +248,7 @@ def expired_token_callback(jwt_header, jwt_payload):
 # `patch("app.get_cursor")` effective, which 42 tests rely on; a bound name
 # would be a private copy the patch could never reach.
 from routes.auth import auth_bp  # noqa: E402
+from routes.books import books_bp  # noqa: E402
 from routes.categories import categories_bp  # noqa: E402
 from routes.entries import entries_bp  # noqa: E402
 from routes.finance import finance_bp  # noqa: E402
@@ -258,6 +259,7 @@ from routes.todo import todo_bp  # noqa: E402
 
 for blueprint in (
     auth_bp,
+    books_bp,
     categories_bp,
     entries_bp,
     finance_bp,

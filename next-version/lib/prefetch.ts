@@ -33,6 +33,7 @@ const ROUTE_DATA: Record<string, readonly string[]> = {
     "/api/todo/categories",
   ],
   "/namu/user/settings": ["/api/user/preferences"],
+  "/namu/user/books": ["/api/books"],
 };
 
 /** How long a warmed response may still be handed to a page. Past this the

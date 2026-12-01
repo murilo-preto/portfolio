@@ -57,6 +57,7 @@ const NAV_ENTRIES: NavEntry[] = [
       { label: "Manage Expenses", href: "/namu/user/finance/manage" },
     ],
   },
+  { label: "Books", href: "/namu/user/books" },
   { label: "Categories", href: "/namu/user/categories" },
 ];
 

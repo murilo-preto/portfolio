@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **709 Python tests and 65
+integration, e2e — against the full stack. Expect **839 Python tests and 74
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -153,7 +153,7 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 
 ### Key files
 - `flask-server/app.py` — application core (~300 lines): Flask instance, config, JWT manager and loaders, limiter, connection pool, boot-time migrations, blueprint registration
-- `flask-server/routes/` — one blueprint per domain (`auth`, `categories`, `entries`, `finance`, `health`, `pomodoro`, `settings`, `todo`). These reach shared state via `import app` and call `app.get_cursor()` — resolved at call time, which is what keeps `patch("app.get_cursor")` working in the 42 tests that use it. Do not change these to `from app import get_cursor`: the patches would silently stop applying and several tests would pass against the real database
+- `flask-server/routes/` — one blueprint per domain (`auth`, `books`, `categories`, `entries`, `finance`, `health`, `pomodoro`, `settings`, `todo`). These reach shared state via `import app` and call `app.get_cursor()` — resolved at call time, which is what keeps `patch("app.get_cursor")` working in the 42 tests that use it. Do not change these to `from app import get_cursor`: the patches would silently stop applying and several tests would pass against the real database
 - `flask-server/rate_limit.py` — rate-limit keying and the failed-login throttle
 - `flask-server/users.py` — `resolve_user_id(cursor, username)`. The JWT carries
   a username, not an id, so anything touching a user-scoped table needs this
@@ -162,6 +162,19 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 - `flask-server/categories.py` — name normalizing, and the default categories
   seeded at registration. Those two lists must match what `mysql/schema.sql`
   seeds; a test asserts it, because the baseline is frozen and cannot follow
+- `flask-server/openlibrary.py` — the bookshelf's Open Library search, and the
+  app's **only outbound call to a third party**. It sends the search text and a
+  generic User-Agent, nothing about the user, with a 5 s timeout; a failure is a
+  502 and the page falls back to manual entry. It also finds covers for books
+  that arrived without one (`find_cover`), and takes a title hit only when the
+  title agrees: a placeholder beats another book's cover. `POST
+  /books/covers/fill` does 5 books per call under a 10 s budget, because a
+  lookup is up to three 5 s requests and gunicorn kills a worker at 30 s.
+  Tests patch `urlopen`, so no test reaches the network
+- `flask-server/goodreads.py` — maps a Goodreads library export to bookshelf
+  rows. Every row then goes through `routes/books.py`'s own validation. Odd
+  optional cells are dropped, not fatal, and books already shelved are skipped,
+  so re-importing is safe
 - `flask-server/query_params.py` — shared parsing/SQL for `?from=&to=&category=&q=&sort=&direction=&limit=&offset=`
 - `next-version/lib/types.ts` — TypeScript interfaces shared across the frontend (`User`, `TimeEntry`, `FinanceEntry`, `Category`, etc.)
 - `next-version/lib/constants.ts` — API endpoint constants
@@ -178,6 +191,9 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   - `user/timer/` — stopwatch (start/stop time tracking, manual entry)
   - `user/pomodoro/` — Pomodoro focus timer
   - `user/csv/` — CSV batch import
+  - `user/books/` — bookshelf (read / reading / want to read). Metadata only,
+    never the books. Covers load from covers.openlibrary.org by cover id, so
+    that host sees the browser's address; search goes through Flask
 - `app/api/` — Next.js API routes proxying to Flask
 - `components/` — shared UI components (`BatchImportModal`, `BatchGenerateModal`, `ImageCarousel`, `LogoutButton`)
 - `__tests__/` — Vitest suite for the route handlers, server-side helpers and DOM-free frontend logic (e.g. `calendarSelection.ts`)
