@@ -142,3 +142,58 @@ export interface AuthResponse {
 export interface ErrorResponse {
   error: string;
 }
+
+/** Where a book sits on the shelf. */
+export type BookStatus = "want" | "reading" | "read";
+
+/** A book on the user's shelf: metadata only, never the book itself. */
+export interface Book {
+  id: number;
+  title: string;
+  authors: string | null;
+  published_year: number | null;
+  isbn: string | null;
+  pages: number | null;
+  /** Open Library work key ("OL45804W"); null for books typed in by hand. */
+  ol_work_key: string | null;
+  /** Open Library cover id; the image URL is built from it on the page. */
+  cover_id: number | null;
+  /** A cover lookup already ran for this book (found or not). */
+  cover_checked: boolean;
+  status: BookStatus;
+  /** ISO dates, YYYY-MM-DD. None for "want"; no finish while "reading". */
+  started_on: string | null;
+  finished_on: string | null;
+}
+
+/**
+ * A search hit, shaped like the fields a book can hold. Only Open Library hits
+ * carry `ol_work_key` and `cover_id`; the fallback providers leave them null.
+ */
+export type BookSearchResult = Omit<
+  Book,
+  "id" | "cover_checked" | "status" | "started_on" | "finished_on"
+>;
+
+/** What GET /api/books/search answers. */
+export interface BookSearchResponse {
+  results: BookSearchResult[];
+  /** The provider that answered; null when none had anything. */
+  source: "Open Library" | "Google Books" | "Inventaire" | null;
+  /** Nothing matched as typed; these are the nearest hits instead. */
+  close_matches: boolean;
+}
+
+/** What POST /api/books/import/goodreads reports. `line` is the CSV line. */
+export interface BookImportResult {
+  imported: number;
+  skipped: { line: number; title: string; reason: string }[];
+  failed: { line: number; title: string; error: string }[];
+}
+
+/** One batch of POST /api/books/covers/fill. */
+export interface CoverFillResult {
+  checked: number;
+  found: number;
+  remaining: number;
+}

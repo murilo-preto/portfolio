@@ -731,6 +731,14 @@ select {
   }
 }
 
+/* A light band sweeping across a book cover while its image loads. Applied
+   with motion-safe:, so reduced motion keeps the still placeholder. */
+@keyframes cover-shimmer {
+  to {
+    transform: translateX(200%);
+  }
+}
+
 @keyframes rise-in {
   from {
     opacity: 0;

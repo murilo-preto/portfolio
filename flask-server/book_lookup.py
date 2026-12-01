@@ -1,0 +1,254 @@
+"""Which book metadata provider is asked, in what order, and how loosely.
+
+Search (GET /books/search) runs in two phases:
+
+1. As typed: Open Library, then Google Books (only with GOOGLE_BOOKS_API_KEY;
+   see googlebooks.py). The first provider with any hit answers.
+2. Close matches, when nothing matched as typed: Open Library again with each
+   word cut to a wildcard prefix, then Inventaire, whose search forgives
+   typos. These hits are scored against the query here and only those close
+   enough are kept, best first.
+
+A provider that cannot be reached is skipped, not fatal: the search is
+unavailable only when every provider it tried failed. All of it shares one
+time budget, so a slow chain still answers well inside gunicorn's 30 s.
+
+The cover fill (find_cover) takes an exact title match first and a close one
+second, and asks Google Books for an ISBN when Open Library has nothing by
+title. It returns only Open Library cover ids, which is all the shelf stores.
+
+Nothing about the user is sent to any provider (book_http.py).
+"""
+
+import logging
+import re
+import unicodedata
+from difflib import SequenceMatcher
+
+import googlebooks
+import inventaire
+import openlibrary
+from book_http import Deadline, SearchUnavailable  # noqa: F401  (re-exported)
+
+logger = logging.getLogger(__name__)
+
+MIN_QUERY_LENGTH = 2
+MAX_QUERY_LENGTH = 200
+RESULT_LIMIT = 10
+
+# Every request a search makes fits in this. Up to five requests can be
+# asked of four providers, and five seconds each would be 25 s.
+SEARCH_BUDGET_SECONDS = 20
+# One book's cover lookup: up to three Open Library requests, then Google
+# Books and one more Open Library request for the ISBN it found.
+LOOKUP_BUDGET_SECONDS = 15
+
+# How close a hit must be to the query to count as a close match: the mean,
+# over the query's words, of each word's best similarity to a word of the
+# hit's title and authors. "hobit tolkein" scores 0.88 against The Hobbit by
+# J.R.R. Tolkien, and 0.63 against The Lord of the Rings.
+SEARCH_THRESHOLD = 0.75
+# How close another title must be to take its cover, and how close a surname.
+# Stricter: a wrong cover is worse than the placeholder.
+COVER_THRESHOLD = 0.85
+AUTHOR_THRESHOLD = 0.85
+
+
+# ─── Text comparison ─────────────────────────────────────────────────────────
+
+_SERIES = re.compile(r"\s*\([^()]*#[^()]*\)\s*$")
+
+
+def plain_title(title):
+    """The title without a Goodreads series suffix or a subtitle, for searching."""
+    title = _SERIES.sub("", title)
+    return title.split(":")[0].strip()
+
+
+def _comparable(text):
+    """Lower-case letters and digits only, accents kept, for an exact match."""
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def _unaccented(text):
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _words(text):
+    return re.findall(r"\w+", _unaccented(text or ""))
+
+
+def similarity(a, b):
+    """0..1, how alike two strings are, ignoring case, accents and punctuation."""
+    a, b = "".join(_words(a)), "".join(_words(b))
+    if not a or not b:
+        return 0.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def titles_match(ours, theirs):
+    """The same title, give or take a subtitle, series suffix or punctuation."""
+    a, b = _comparable(plain_title(ours)), _comparable(plain_title(theirs))
+    return bool(a) and bool(b) and (a == b or a.startswith(b) or b.startswith(a))
+
+
+def titles_close(ours, theirs):
+    return similarity(plain_title(ours), plain_title(theirs)) >= COVER_THRESHOLD
+
+
+def authors_agree(author, theirs):
+    """Our first author's surname is near one of theirs.
+
+    With no author of ours there is nothing to contradict. With one but none of
+    theirs, a close title alone is too little to go on.
+    """
+    ours = _words(author)
+    if not ours:
+        return True
+    names = [n for n in theirs or [] if isinstance(n, str)]
+    return any(
+        words and SequenceMatcher(None, ours[-1], words[-1]).ratio() >= AUTHOR_THRESHOLD
+        for words in map(_words, names)
+    )
+
+
+def match_score(query, result):
+    """0..1, how well a result's title and authors cover the words of `query`."""
+    wanted = _words(query)
+    # Short words only count when they are all there is: "of" and "the" match
+    # nearly anything and would drag a real match's mean up for no reason.
+    wanted = [w for w in wanted if len(w) >= 3] or wanted
+    have = _words(f"{result['title']} {result.get('authors') or ''}")
+    if not wanted or not have:
+        return 0.0
+    return sum(
+        max(SequenceMatcher(None, w, h).ratio() for h in have) for w in wanted
+    ) / len(wanted)
+
+
+def _ranked(query, results):
+    scored = [(match_score(query, r), i, r) for i, r in enumerate(results)]
+    kept = [(s, i, r) for s, i, r in scored if s >= SEARCH_THRESHOLD]
+    kept.sort(key=lambda t: (-t[0], t[1]))
+    return [(s, r) for s, _, r in kept[:RESULT_LIMIT]]
+
+
+# ─── Search ──────────────────────────────────────────────────────────────────
+
+
+def search(query):
+    """Results for `query` from the first provider that has any.
+
+    Returns {"results": [...], "source": provider name or None,
+    "close_matches": True when nothing matched as typed and these are
+    the nearest hits instead}. Raises SearchUnavailable when no provider
+    could be asked at all.
+    """
+    deadline = Deadline(SEARCH_BUDGET_SECONDS)
+    isbn = openlibrary.isbn_in(query)
+    answered = set()
+
+    def ask(name, lookup):
+        try:
+            results = lookup()
+        except SearchUnavailable as e:
+            logger.warning(f"{name} search failed: {e}")
+            return None
+        answered.add(name)
+        return results
+
+    def found(results, source, close=False):
+        return {"results": results, "source": source, "close_matches": close}
+
+    as_typed = [("Open Library", lambda: openlibrary.search(query, deadline))]
+    if googlebooks.enabled():
+        as_typed.append(
+            ("Google Books", lambda: googlebooks.search(query, isbn, deadline))
+        )
+    for name, lookup in as_typed:
+        results = ask(name, lookup)
+        if results:
+            return found(results, name)
+
+    # An ISBN is matched exactly or not at all.
+    if not isbn:
+        close = []
+        # Open Library already said it is unreachable; no point asking again.
+        if "Open Library" in answered:
+            close.append(
+                ("Open Library", lambda: openlibrary.fuzzy_search(query, deadline))
+            )
+        close.append(("Inventaire", lambda: inventaire.search(query, deadline)))
+        for name, lookup in close:
+            ranked = _ranked(query, ask(name, lookup) or [])
+            if ranked:
+                best = ranked[0][0]
+                return found([r for _, r in ranked], name, close=best < 1)
+
+    if not answered:
+        raise SearchUnavailable("No book provider could be reached")
+    return found([], None)
+
+
+# ─── Covers ──────────────────────────────────────────────────────────────────
+
+
+def find_cover(title, authors, isbn):
+    """(cover_id, work_key) for a book, or (None, None) when nothing fits.
+
+    An ISBN is an exact match, so its hit is taken as is. Otherwise it searches
+    Open Library by title and first author, then by free text, and takes the
+    first hit whose title agrees; failing that, the closest hit whose title is
+    nearly the same and whose author agrees. A near miss leaves the
+    placeholder rather than another book's cover. Last, Google Books may know
+    the book under that title and give an ISBN Open Library has a cover for.
+
+    Raises SearchUnavailable when Open Library cannot be asked at all, or the
+    lookup outlasts LOOKUP_BUDGET_SECONDS; the book then stays unchecked.
+    """
+    deadline = Deadline(LOOKUP_BUDGET_SECONDS)
+    if isbn:
+        cover_id, work_key = openlibrary.cover_by_isbn(isbn, deadline)
+        if cover_id:
+            return cover_id, work_key
+
+    author = authors.split(",")[0].strip() if authors else ""
+    plain = plain_title(title)
+    by_field = {"title": plain, **({"author": author} if author else {})}
+    closest = None
+    # The fielded search wants the title as Open Library has it, so a longer
+    # Goodreads title ("The Hobbit, or There and Back Again") finds nothing;
+    # the free-text search is looser. Every hit must pass the title check.
+    for params in (by_field, {"q": f"{plain} {author}".strip()}):
+        for doc in openlibrary.cover_candidates(params, deadline):
+            theirs = doc.get("title")
+            cover_id, work_key = openlibrary.cover_of(doc)
+            if not isinstance(theirs, str) or not cover_id:
+                continue
+            if titles_match(title, theirs):
+                return cover_id, work_key
+            if titles_close(title, theirs) and authors_agree(
+                author, doc.get("author_name")
+            ):
+                score = similarity(plain, plain_title(theirs))
+                if closest is None or score > closest[0]:
+                    closest = (score, cover_id, work_key)
+    if closest:
+        return closest[1], closest[2]
+
+    if googlebooks.enabled():
+        try:
+            for theirs, other_isbn in googlebooks.title_hits(plain, author, deadline):
+                if other_isbn and other_isbn != isbn and (
+                    titles_match(title, theirs) or titles_close(title, theirs)
+                ):
+                    cover_id, work_key = openlibrary.cover_by_isbn(other_isbn, deadline)
+                    if cover_id:
+                        return cover_id, work_key
+                    break
+        except SearchUnavailable as e:
+            # Open Library has already answered for this book; Google is
+            # only a second opinion, so its failure does not hold it back.
+            logger.warning(f"Google Books cover lookup failed: {e}")
+    return None, None

@@ -181,6 +181,15 @@ class TestAuthenticationBypass:
         ("GET",    "/finance/categories",        None),
         ("GET",    "/todo/categories",           None),
         ("GET",    "/todo/tags",                 None),
+        # The bookshelf. Search costs a call to Open Library, so it must not be
+        # an anonymous relay either.
+        ("GET",    "/books",                     None),
+        ("POST",   "/books",                     {"title": "x"}),
+        ("PATCH",  "/books/999999",              {"title": "x"}),
+        ("DELETE", "/books/999999",              None),
+        ("GET",    "/books/search?q=dune",       None),
+        ("POST",   "/books/import/goodreads",    {"csv": "Title,Author,Exclusive Shelf\nx,y,read\n"}),
+        ("POST",   "/books/covers/fill",         None),
     ]
 
     @pytest.mark.integration
@@ -312,6 +321,36 @@ class TestHorizontalPrivilegeEscalation:
     Verify that User B cannot read, modify, or delete User A's data by
     guessing or enumerating resource IDs.
     """
+
+    @pytest.mark.integration
+    def test_user_b_cannot_read_change_or_remove_user_a_book(
+        self, client, user_a, user_b
+    ):
+        """
+        IDOR: User B targets a book on User A's shelf by id.
+        Expected: 404 for the change and the removal, the book absent from
+        B's listing, and A's copy untouched afterwards.
+        """
+        created = client.post(
+            "/books", headers=auth(user_a["token"]), json={"title": "A's private book"}
+        )
+        assert created.status_code == 201
+        book_id = created.get_json()["book"]["id"]
+
+        listing = client.get("/books", headers=auth(user_b["token"])).get_json()
+        assert book_id not in {b["id"] for b in listing["books"]}
+
+        patch = client.patch(
+            f"/books/{book_id}", headers=auth(user_b["token"]), json={"title": "pwned"}
+        )
+        assert patch.status_code == 404
+        delete = client.delete(f"/books/{book_id}", headers=auth(user_b["token"]))
+        assert delete.status_code == 404
+
+        mine = client.get("/books", headers=auth(user_a["token"])).get_json()["books"]
+        assert {"id": book_id, "title": "A's private book"}.items() <= next(
+            b for b in mine if b["id"] == book_id
+        ).items()
 
     @pytest.mark.integration
     def test_user_b_cannot_update_user_a_time_entry(self, client, user_a, user_b):
