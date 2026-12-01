@@ -126,13 +126,18 @@ class TestCreate:
         assert book["started_on"] == "2026-03-01"
         assert book["finished_on"] == "2026-03-09"
 
+    def test_a_google_books_cover_is_kept(self, client, alice):
+        book = _book(client, alice, title="Mage Errant", google_cover_id="jdbf0QEACAAJ")
+        assert book["google_cover_id"] == "jdbf0QEACAAJ"
+        assert book["cover_id"] is None
+
     def test_a_title_alone_is_enough_and_defaults_to_read(self, client, alice):
         book = _book(client, alice, title="  Typed by hand  ")
 
         assert book["title"] == "Typed by hand"
         assert book["status"] == "read"
         for key in ("authors", "published_year", "isbn", "pages", "ol_work_key",
-                    "cover_id", "started_on", "finished_on"):
+                    "cover_id", "google_cover_id", "started_on", "finished_on"):
             assert book[key] is None
 
     def test_the_same_open_library_work_is_refused_twice(self, client, alice):
@@ -179,6 +184,9 @@ class TestValidation:
         ({"title": "x", "pages": 0}, "pages"),
         ({"title": "x", "pages": 70000}, "pages"),
         ({"title": "x", "cover_id": -1}, "cover_id"),
+        ({"title": "x", "google_cover_id": "http://example.com/x.jpg"}, "google_cover_id"),
+        ({"title": "x", "google_cover_id": "a" * 21}, "google_cover_id"),
+        ({"title": "x", "google_cover_id": 42}, "google_cover_id"),
         ({"title": "x", "isbn": "12345"}, "isbn"),
         ({"title": "x", "isbn": "97805477737X2"}, "isbn"),
         ({"title": "x", "ol_work_key": "OL123M"}, "ol_work_key"),
@@ -390,6 +398,7 @@ class TestSearch:
             "pages": 183,
             "ol_work_key": "OL59844W",
             "cover_id": 8236472,
+            "google_cover_id": None,
         }
         assert bare["title"] == "Bare"
         assert bare["ol_work_key"] is None and bare["cover_id"] is None
@@ -519,6 +528,16 @@ GOOGLE_VOLUME = {"volumeInfo": {
 }}
 
 
+# A volume Google has a cover image for: it lists imageLinks.
+GOOGLE_VOLUME_WITH_COVER = {
+    "id": "jdbf0QEACAAJ",
+    "volumeInfo": {
+        "title": "Mage Errant", "authors": ["John Bierce"],
+        "imageLinks": {"thumbnail": "http://books.google.com/books/content?id=jdbf0QEACAAJ"},
+    },
+}
+
+
 class TestSearchFallback:
     def _search(self, client, user, q):
         return client.get("/books/search", query_string={"q": q}, headers=user[1])
@@ -552,9 +571,25 @@ class TestSearchFallback:
             "pages": 264,
             "ol_work_key": None,
             "cover_id": None,
+            # GOOGLE_VOLUME lists no image.
+            "google_cover_id": None,
         }]
         google = urlopen.call_args_list[-1].args[0].full_url
         assert "key=server-key" in google and "q=earthsea" in google
+
+    def test_a_google_hit_with_an_image_carries_its_volume_id(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        no_image = {**GOOGLE_VOLUME, "id": "noImage00001"}
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}),
+            (GOOGLE, {"items": [GOOGLE_VOLUME_WITH_COVER, no_image]}),
+        )):
+            results = self._search(client, alice, "mage errant").get_json()["results"]
+        # Only a volume that lists an image has one; the other would get
+        # Google's "image not available" picture.
+        assert [r["google_cover_id"] for r in results] == ["jdbf0QEACAAJ", None]
 
     def test_google_books_answers_when_open_library_has_nothing(
         self, client, alice, monkeypatch
@@ -624,7 +659,7 @@ class TestSearchFallback:
         assert body["results"] == [{
             "title": "The Hobbit", "authors": "J. R. R. Tolkien",
             "published_year": 1937, "isbn": None, "pages": None,
-            "ol_work_key": None, "cover_id": None,
+            "ol_work_key": None, "cover_id": None, "google_cover_id": None,
         }]
         # Open Library said it was down, so it was not asked a second time.
         ol_calls = [c for c in urlopen.call_args_list if OL in c.args[0].full_url]
@@ -1033,6 +1068,65 @@ class TestCoverFill:
         assert "isbn=9780547773742" in urlopen.call_args.args[0].full_url
         stored = _listing(client, alice)[0]
         assert (stored["cover_id"], stored["ol_work_key"]) == (8236472, "OL59844W")
+
+    def test_google_books_own_cover_when_open_library_has_none(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="Mage Errant", authors="John Bierce")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, {"items": [GOOGLE_VOLUME_WITH_COVER]}),
+        )):
+            assert self._fill(client, alice).get_json() == {
+                "checked": 1, "found": 1, "remaining": 0,
+            }
+        stored = _listing(client, alice)[0]
+        assert stored["cover_id"] is None
+        assert stored["google_cover_id"] == "jdbf0QEACAAJ"
+        assert stored["cover_checked"] is True
+
+    def test_open_library_by_googles_isbn_beats_googles_image(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="A Wizard of Earthsea", authors="Ursula K. Le Guin")
+        volume = {"id": "earthsea0001", "volumeInfo": {
+            **GOOGLE_VOLUME["volumeInfo"], "imageLinks": {"thumbnail": "x"},
+        }}
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
+            {"docs": []},
+            {"docs": []},
+            {"items": [volume]},
+            {"docs": [{"key": "/works/OL59844W", "title": "A Wizard of Earthsea",
+                       "cover_i": 8236472}]},
+        )):
+            self._fill(client, alice)
+        stored = _listing(client, alice)[0]
+        assert (stored["cover_id"], stored["google_cover_id"]) == (8236472, None)
+
+    def test_a_google_volume_with_another_title_lends_no_cover(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="Against the Gods", authors="Mars Gravity")
+        other = {**GOOGLE_VOLUME_WITH_COVER,
+                 "volumeInfo": {**GOOGLE_VOLUME_WITH_COVER["volumeInfo"],
+                                "title": "Twelve Against the Gods"}}
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, {"items": [other]}),
+        )):
+            assert self._fill(client, alice).get_json()["found"] == 0
+        assert _listing(client, alice)[0]["google_cover_id"] is None
+
+    def test_a_book_with_a_google_cover_is_not_looked_up_again(self, client, alice):
+        _book(client, alice, title="Mage Errant", google_cover_id="jdbf0QEACAAJ")
+
+        with patch.object(book_http.urllib.request, "urlopen") as urlopen:
+            assert self._fill(client, alice).get_json()["checked"] == 0
+        urlopen.assert_not_called()
 
     def test_a_failing_google_books_still_marks_the_book_checked(
         self, client, alice, monkeypatch

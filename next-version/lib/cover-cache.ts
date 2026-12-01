@@ -1,10 +1,12 @@
 /**
- * A disk cache for Open Library cover images, served by
- * GET /api/books/covers/<id>-<S|M|L>.jpg.
+ * A disk cache for cover images, served by
+ * GET /api/books/covers/<id>-<S|M|L>.jpg for an Open Library cover id, and
+ * GET /api/books/covers/g-<volume id>-<S|M|L>.jpg for a Google Books volume.
  *
  * A cover id names one image forever, so a cached cover never goes stale: it is
- * fetched from covers.openlibrary.org once, kept on disk, and from then on the
- * browser gets it from here. That is faster than Open Library (whose covers
+ * fetched from covers.openlibrary.org (or books.google.com) once, kept on disk,
+ * and from then on the browser gets it from here. The upstream URL is built
+ * here from the id alone, so a request can only ever reach those two hosts. That is faster than Open Library (whose covers
  * often redirect through archive.org), keeps the shelf's covers up while it is
  * down, and means the browser no longer contacts Open Library at all.
  *
@@ -14,9 +16,10 @@
  * fetches and stall every API call behind them.
  *
  * - Open Library answers 404 for an id with no image (because of
- *   `default=false`); that is remembered for MISSING_TTL_MS so a shelf does not
- *   ask again on every render, and passed on as a 404 for the page to draw a
- *   cover of its own.
+ *   `default=false`); Google answers 200 with an "image not available" PNG,
+ *   where its covers are JPEGs. Either is remembered for MISSING_TTL_MS so a
+ *   shelf does not ask again on every render, and passed on as a 404 for the
+ *   page to draw a cover of its own.
  * - Anything else that goes wrong (timeout, 5xx, not an image) is not cached,
  *   so the page's retry asks Open Library again.
  * - Concurrent requests for the same cover share one fetch.
@@ -34,7 +37,7 @@ export const COVER_SIZES = ["S", "M", "L"] as const;
 export type CoverSize = (typeof COVER_SIZES)[number];
 
 const MAX_COVER_ID = 4294967295;
-const FILE_NAME = /^([1-9]\d{0,9})-([SML])\.jpg$/;
+const FILE_NAME = /^(?:([1-9]\d{0,9})|g-([A-Za-z0-9_-]{1,20}))-([SML])\.jpg$/;
 
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -51,13 +54,37 @@ export type CoverResult =
   | { kind: "missing" }
   | { kind: "unavailable" };
 
-/** `{id, size}` for a file name like "8236472-M.jpg", or null. */
-export function parseCoverFile(file: string): { id: number; size: CoverSize } | null {
+export type CoverRef =
+  | { source: "openlibrary"; id: number; size: CoverSize }
+  | { source: "google"; id: string; size: CoverSize };
+
+/** Widths asked of Google for each size, near what Open Library serves. */
+const GOOGLE_WIDTH: Record<CoverSize, number> = { S: 160, M: 400, L: 800 };
+
+/** The cover a name like "8236472-M.jpg" or "g-jdbf0QEACAAJ-M.jpg" names, or null. */
+export function parseCoverFile(file: string): CoverRef | null {
   const match = FILE_NAME.exec(file);
   if (!match) return null;
+  const size = match[3] as CoverSize;
+  if (match[2]) return { source: "google", id: match[2], size };
   const id = Number(match[1]);
   if (id > MAX_COVER_ID) return null;
-  return { id, size: match[2] as CoverSize };
+  return { source: "openlibrary", id, size };
+}
+
+/** The file name without its extension, which is also the cache's key. */
+function nameOf(cover: CoverRef): string {
+  return cover.source === "google" ? `g-${cover.id}-${cover.size}` : `${cover.id}-${cover.size}`;
+}
+
+function upstreamUrl(cover: CoverRef): string {
+  if (cover.source === "google") {
+    return (
+      `https://books.google.com/books/content?id=${cover.id}` +
+      `&printsec=frontcover&img=1&zoom=1&fife=w${GOOGLE_WIDTH[cover.size]}`
+    );
+  }
+  return `https://covers.openlibrary.org/b/id/${cover.id}-${cover.size}.jpg?default=false`;
 }
 
 export function coverCacheDir(): string {
@@ -79,9 +106,9 @@ export function resetCoverCacheState(): void {
   knownBytes = null;
 }
 
-export async function getCover(id: number, size: CoverSize): Promise<CoverResult> {
+export async function getCover(cover: CoverRef): Promise<CoverResult> {
   const dir = coverCacheDir();
-  const name = `${id}-${size}`;
+  const name = nameOf(cover);
   const image = path.join(dir, `${name}.jpg`);
 
   try {
@@ -104,17 +131,17 @@ export async function getCover(id: number, size: CoverSize): Promise<CoverResult
   const key = path.join(dir, name);
   let pending = inFlight.get(key);
   if (!pending) {
-    pending = fetchAndStore(dir, id, size).finally(() => inFlight.delete(key));
+    pending = fetchAndStore(dir, cover).finally(() => inFlight.delete(key));
     inFlight.set(key, pending);
   }
   return pending;
 }
 
-async function fetchAndStore(dir: string, id: number, size: CoverSize): Promise<CoverResult> {
-  const name = `${id}-${size}`;
+async function fetchAndStore(dir: string, cover: CoverRef): Promise<CoverResult> {
+  const name = nameOf(cover);
   let res: Response;
   try {
-    res = await fetch(`https://covers.openlibrary.org/b/id/${name}.jpg?default=false`, {
+    res = await fetch(upstreamUrl(cover), {
       headers: { "User-Agent": USER_AGENT },
       redirect: "follow",
       cache: "no-store",
@@ -124,7 +151,10 @@ async function fetchAndStore(dir: string, id: number, size: CoverSize): Promise<
     return { kind: "unavailable" };
   }
 
-  if (res.status === 404) {
+  const type = res.headers.get("content-type") ?? "";
+  // Google's stand-in for a volume with no cover is a small PNG.
+  const placeholder = cover.source === "google" && res.ok && !type.startsWith("image/jpeg");
+  if (res.status === 404 || placeholder) {
     try {
       await mkdir(dir, { recursive: true });
       await writeFile(path.join(dir, `${name}.missing`), "");
@@ -135,7 +165,6 @@ async function fetchAndStore(dir: string, id: number, size: CoverSize): Promise<
     return { kind: "missing" };
   }
 
-  const type = res.headers.get("content-type") ?? "";
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (!res.ok || !type.startsWith("image/") || declared > MAX_IMAGE_BYTES) {
     return { kind: "unavailable" };

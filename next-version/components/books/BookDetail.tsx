@@ -6,6 +6,7 @@ import { BookOpen, Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash
 import type { Book, BookStatus } from "@/lib/types";
 import { coverLayoutId } from "./BookCard";
 import { BookForm } from "./BookForm";
+import { coverKey } from "@/lib/cover-url";
 import { Cover } from "./Cover";
 import { SECTIONS, STATUS_LABELS, formFromBook, formatDate, type FormValues } from "./model";
 import { seriesOf } from "./series";
@@ -163,7 +164,7 @@ export function BookDetail({
         layoutId={coverLayoutId(book.id)}
         className="w-40 sm:w-full mx-auto rounded-lg shadow-[0_18px_40px_-12px_rgb(0_0_0/0.5)] overflow-hidden"
       >
-        <Cover coverId={book.cover_id} title={book.title} authors={book.authors} size="L" />
+        <Cover cover={coverKey(book)} title={book.title} authors={book.authors} size="L" />
       </motion.div>
 
       <motion.div

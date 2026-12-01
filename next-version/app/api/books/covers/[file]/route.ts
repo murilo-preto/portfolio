@@ -26,7 +26,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
     return Response.json({ error: "No such cover" }, { status: 404 });
   }
 
-  const result = await getCover(cover.id, cover.size);
+  const result = await getCover(cover);
   switch (result.kind) {
     case "image":
       return new Response(result.bytes, {
@@ -41,7 +41,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
       // Library's own 404.
       return new Response(null, { status: 404, headers: { "Cache-Control": A_DAY } });
     case "unavailable":
-      // Not cached anywhere, so the page's retry reaches Open Library again.
+      // Not cached anywhere, so the page's retry reaches the source again.
       return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
 }

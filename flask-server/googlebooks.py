@@ -7,9 +7,14 @@ requests would only waste the lookup's time budget. The key is the server's
 own; nothing about the user is sent (book_http.py).
 
 A volume is one edition, so unlike an Open Library work its ISBN is the right
-one to keep. Google's cover images are not stored: the shelf only knows Open
-Library cover ids, and the cover fill finds one through the ISBN.
+one to keep. A volume with a cover image gives its volume id as
+`google_cover_id`; the Next.js cover cache builds the image URL from that id
+(lib/cover-cache.ts), so nothing here stores or passes on a URL. Open Library's
+cover is still preferred where there is one: the cover fill first tries the
+volume's ISBN there.
 """
+
+import re
 
 import os
 
@@ -18,9 +23,11 @@ from book_http import SearchUnavailable, book_row, get_json, year_of
 VOLUMES_URL = "https://www.googleapis.com/books/v1/volumes"
 RESULT_LIMIT = 10
 FIELDS = (
-    "items(volumeInfo(title,subtitle,authors,publishedDate,pageCount,"
-    "industryIdentifiers))"
+    "items(id,volumeInfo(title,subtitle,authors,publishedDate,pageCount,"
+    "industryIdentifiers,imageLinks))"
 )
+# Volume ids are 12 characters today; the column allows a little more.
+VOLUME_ID = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 
 
 def api_key():
@@ -43,18 +50,34 @@ def isbn_of(info):
     return None
 
 
-def normalize(info):
+def cover_of(item):
+    """The volume id of a hit that has a cover image, else None.
+
+    Google lists `imageLinks` only for a volume that has one; asked for any
+    other, its cover endpoint answers with an "image not available" picture.
+    """
+    volume_id = item.get("id")
+    info = item.get("volumeInfo") or {}
+    if not isinstance(volume_id, str) or not VOLUME_ID.match(volume_id):
+        return None
+    links = info.get("imageLinks")
+    return volume_id if isinstance(links, dict) and links else None
+
+
+def normalize(item):
+    info = item["volumeInfo"]
     return book_row(
         info.get("title"),
         authors=info.get("authors"),
         published_year=year_of(info.get("publishedDate")),
         isbn=isbn_of(info),
         pages=info.get("pageCount"),
+        google_cover_id=cover_of(item),
     )
 
 
 def _volumes(q, limit, deadline=None):
-    """volumeInfo of each hit for the query `q`. Raises SearchUnavailable."""
+    """Each hit for the query `q`, as {"id", "volumeInfo"}. Raises SearchUnavailable."""
     payload = get_json(VOLUMES_URL, {
         "q": q,
         "maxResults": limit,
@@ -69,7 +92,7 @@ def _volumes(q, limit, deadline=None):
     if not isinstance(items, list):
         raise SearchUnavailable("Unexpected response shape")
     return [
-        item["volumeInfo"] for item in items
+        item for item in items
         if isinstance(item, dict) and isinstance(item.get("volumeInfo"), dict)
     ]
 
@@ -77,7 +100,7 @@ def _volumes(q, limit, deadline=None):
 def search(query, isbn=None, deadline=None):
     """Up to RESULT_LIMIT normalized results. Raises SearchUnavailable."""
     q = f"isbn:{isbn}" if isbn else query
-    results = [normalize(info) for info in _volumes(q, RESULT_LIMIT, deadline)]
+    results = [normalize(item) for item in _volumes(q, RESULT_LIMIT, deadline)]
     if isbn:
         for result in results:
             result["isbn"] = isbn
@@ -85,10 +108,10 @@ def search(query, isbn=None, deadline=None):
 
 
 def title_hits(title, author, deadline=None):
-    """(title, isbn) of a few volumes for a cover search."""
+    """(title, isbn, google_cover_id) of a few volumes for a cover search."""
     q = f'intitle:"{title}"' + (f' inauthor:"{author}"' if author else "")
     return [
-        (info.get("title"), isbn_of(info))
-        for info in _volumes(q, 5, deadline)
-        if isinstance(info.get("title"), str)
+        (item["volumeInfo"]["title"], isbn_of(item["volumeInfo"]), cover_of(item))
+        for item in _volumes(q, 5, deadline)
+        if isinstance(item["volumeInfo"].get("title"), str)
     ]

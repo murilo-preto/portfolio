@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Check } from "lucide-react";
 import type { Book } from "@/lib/types";
 import { COVER_LIFT, activateOnKey, bookDates, coverLayoutId } from "./BookCard";
+import { coverKey } from "@/lib/cover-url";
 import { Cover } from "./Cover";
 import { seriesOf } from "./series";
 import { GHOST_BUTTON_CLASS } from "./ui";
@@ -45,7 +46,7 @@ export function ReadingCard({
           className={`relative aspect-[2/3] rounded-md overflow-hidden origin-left cursor-pointer outline-none ${COVER_LIFT}`}
         >
           <motion.div layoutId={coverLayoutId(book.id)} className="w-full h-full">
-            <Cover coverId={book.cover_id} title={book.title} authors={book.authors} size="M" />
+            <Cover cover={coverKey(book)} title={book.title} authors={book.authors} size="M" />
           </motion.div>
           <div className="pointer-events-none absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
         </div>

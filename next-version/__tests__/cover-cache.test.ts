@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MISSING_TTL_MS, resetCoverCacheState } from "@/lib/cover-cache";
+import { coverKey, coverUrl } from "@/lib/cover-url";
 
 let cookieJar: Map<string, string>;
 
@@ -172,5 +173,57 @@ describe("cover cache route", () => {
     await get("6-S.jpg");
     const left = (await readdir(dir)).filter((f) => f.endsWith(".jpg")).sort();
     expect(left).toEqual(["1-S.jpg", "4-S.jpg", "5-S.jpg", "6-S.jpg"]);
+  });
+});
+
+describe("Google Books covers", () => {
+  it("fetches a volume's cover from Google, sized, and caches it", async () => {
+    fetchMock.mockResolvedValueOnce(jpeg(100, 3));
+
+    const first = await get("g-jdbf0QEACAAJ-M.jpg");
+    expect(first.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "https://books.google.com/books/content?id=jdbf0QEACAAJ" +
+        "&printsec=frontcover&img=1&zoom=1&fife=w400",
+    );
+    expect(existsSync(path.join(dir, "g-jdbf0QEACAAJ-M.jpg"))).toBe(true);
+
+    const second = await get("g-jdbf0QEACAAJ-M.jpg");
+    expect(second.headers.get("X-Cover-Cache")).toBe("hit");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats Google's 'image not available' picture as no cover", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array(1269), {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+    );
+
+    expect((await get("g-AAAAAAAAAAAA-S.jpg")).status).toBe(404);
+    expect((await get("g-AAAAAAAAAAAA-S.jpg")).status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(existsSync(path.join(dir, "g-AAAAAAAAAAAA-S.jpg"))).toBe(false);
+  });
+
+  it.each([
+    "g--M.jpg",
+    "g-a.b-M.jpg",
+    `g-${"a".repeat(21)}-M.jpg`,
+    "g-abc%2F..-M.jpg",
+    "x-abc-M.jpg",
+  ])("answers 404 for a name that is not a volume (%s)", async (file) => {
+    expect((await get(file)).status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("coverKey", () => {
+  it("prefers Open Library, falls back to Google, else none", () => {
+    expect(coverKey({ cover_id: 8236472, google_cover_id: "jdbf0QEACAAJ" })).toBe("8236472");
+    expect(coverKey({ cover_id: null, google_cover_id: "jdbf0QEACAAJ" })).toBe("g-jdbf0QEACAAJ");
+    expect(coverKey({ cover_id: null, google_cover_id: null })).toBeNull();
+    expect(coverUrl("g-jdbf0QEACAAJ", "L")).toBe("/api/books/covers/g-jdbf0QEACAAJ-L.jpg");
   });
 });

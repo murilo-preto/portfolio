@@ -82,7 +82,7 @@ def year_of(text):
 
 
 def book_row(title, authors=None, published_year=None, isbn=None, pages=None,
-             ol_work_key=None, cover_id=None):
+             ol_work_key=None, cover_id=None, google_cover_id=None):
     """A search result in the shape every provider returns, clipped to the columns."""
     if isinstance(authors, list):
         authors = ", ".join(a for a in authors if isinstance(a, str) and a)
@@ -97,4 +97,5 @@ def book_row(title, authors=None, published_year=None, isbn=None, pages=None,
         "pages": pages if pages is not None and 0 < pages <= 65535 else None,
         "ol_work_key": ol_work_key,
         "cover_id": cover_id if cover_id is not None and cover_id > 0 else None,
+        "google_cover_id": google_cover_id,
     }

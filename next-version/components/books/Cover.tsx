@@ -85,23 +85,23 @@ function DrawnCover({
 }
 
 /**
- * A book's cover: Open Library's image when there is one, a drawn cover when
- * there isn't or it fails to load.
+ * A book's cover: Open Library's or Google Books' image when there is one, a
+ * drawn cover when there isn't or it fails to load.
  *
  * While the image loads, a shimmer holds its place, and the image fades in
  * over it. A failed load is retried once, after a pause. The image comes from
- * the app's cover cache (lib/cover-cache.ts), which asks Open Library with
- * `?default=false` and so answers 404 rather than a 1x1 blank for an id with
- * no image; that lands in onError too, and the size check catches the blank if
- * it comes anyway.
+ * the app's cover cache (lib/cover-cache.ts), which answers 404 rather than a
+ * blank or a placeholder for an id with no image; that lands in onError too,
+ * and the size check catches a 1x1 blank if it comes anyway.
  */
 export function Cover({
-  coverId,
+  cover,
   title,
   authors = null,
   size,
 }: {
-  coverId: number | null;
+  /** The cache's name for the image (lib/cover-url.ts coverKey), or null for none. */
+  cover: string | null;
   title: string;
   authors?: string | null;
   size: Size;
@@ -111,7 +111,7 @@ export function Cover({
   // its cover for the rest of the visit.
   const [attempt, setAttempt] = useState(0);
 
-  if (coverId == null || state === "failed") {
+  if (cover == null || state === "failed") {
     return <DrawnCover title={title} authors={authors} size={size} />;
   }
 
@@ -127,7 +127,7 @@ export function Cover({
         // what grows out of the shelf is the cover, not a grey box.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={coverUrl(coverId, "M")}
+          src={coverUrl(cover, "M")}
           alt=""
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
@@ -146,7 +146,7 @@ export function Cover({
         key={attempt}
         // The retry's query string only gets past the browser's cached
         // failure; the cover cache ignores it.
-        src={`${coverUrl(coverId, size)}${attempt ? "?retry=1" : ""}`}
+        src={`${coverUrl(cover, size)}${attempt ? "?retry=1" : ""}`}
         alt=""
         loading={size === "L" ? "eager" : "lazy"}
         decoding="async"

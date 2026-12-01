@@ -14,8 +14,8 @@ unavailable only when every provider it tried failed. All of it shares one
 time budget, so a slow chain still answers well inside gunicorn's 30 s.
 
 The cover fill (find_cover) takes an exact title match first and a close one
-second, and asks Google Books for an ISBN when Open Library has nothing by
-title. It returns only Open Library cover ids, which is all the shelf stores.
+second, and asks Google Books when Open Library has nothing by title: first
+for an ISBN Open Library has a cover for, then for Google's own cover image.
 
 Nothing about the user is sent to any provider (book_http.py).
 """
@@ -195,14 +195,16 @@ def search(query):
 
 
 def find_cover(title, authors, isbn):
-    """(cover_id, work_key) for a book, or (None, None) when nothing fits.
+    """(cover_id, work_key, google_cover_id) for a book; all None when nothing fits.
 
     An ISBN is an exact match, so its hit is taken as is. Otherwise it searches
     Open Library by title and first author, then by free text, and takes the
     first hit whose title agrees; failing that, the closest hit whose title is
     nearly the same and whose author agrees. A near miss leaves the
     placeholder rather than another book's cover. Last, Google Books may know
-    the book under that title and give an ISBN Open Library has a cover for.
+    the book under that title and give an ISBN Open Library has a cover for;
+    failing that, its own cover image of a volume whose title agrees. At most
+    one of cover_id and google_cover_id is set.
 
     Raises SearchUnavailable when Open Library cannot be asked at all, or the
     lookup outlasts LOOKUP_BUDGET_SECONDS; the book then stays unchecked.
@@ -211,7 +213,7 @@ def find_cover(title, authors, isbn):
     if isbn:
         cover_id, work_key = openlibrary.cover_by_isbn(isbn, deadline)
         if cover_id:
-            return cover_id, work_key
+            return cover_id, work_key, None
 
     author = authors.split(",")[0].strip() if authors else ""
     plain = plain_title(title)
@@ -227,7 +229,7 @@ def find_cover(title, authors, isbn):
             if not isinstance(theirs, str) or not cover_id:
                 continue
             if titles_match(title, theirs):
-                return cover_id, work_key
+                return cover_id, work_key, None
             if titles_close(title, theirs) and authors_agree(
                 author, doc.get("author_name")
             ):
@@ -235,20 +237,28 @@ def find_cover(title, authors, isbn):
                 if closest is None or score > closest[0]:
                     closest = (score, cover_id, work_key)
     if closest:
-        return closest[1], closest[2]
+        return closest[1], closest[2], None
 
+    google_cover = None
     if googlebooks.enabled():
         try:
-            for theirs, other_isbn in googlebooks.title_hits(plain, author, deadline):
-                if other_isbn and other_isbn != isbn and (
-                    titles_match(title, theirs) or titles_close(title, theirs)
-                ):
+            asked_isbn = False
+            for theirs, other_isbn, volume_cover in googlebooks.title_hits(
+                plain, author, deadline
+            ):
+                if not (titles_match(title, theirs) or titles_close(title, theirs)):
+                    continue
+                # One ISBN is tried on Open Library, whose covers are larger
+                # and permanent; Google's image is the fallback.
+                if other_isbn and other_isbn != isbn and not asked_isbn:
+                    asked_isbn = True
                     cover_id, work_key = openlibrary.cover_by_isbn(other_isbn, deadline)
                     if cover_id:
-                        return cover_id, work_key
-                    break
+                        return cover_id, work_key, None
+                if google_cover is None:
+                    google_cover = volume_cover
         except SearchUnavailable as e:
             # Open Library has already answered for this book; Google is
             # only a second opinion, so its failure does not hold it back.
             logger.warning(f"Google Books cover lookup failed: {e}")
-    return None, None
+    return None, None, google_cover

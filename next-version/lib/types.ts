@@ -158,6 +158,11 @@ export interface Book {
   ol_work_key: string | null;
   /** Open Library cover id; the image URL is built from it on the page. */
   cover_id: number | null;
+  /**
+   * Google Books volume id, for a book Open Library has no cover for. The
+   * cover cache builds the image URL from it; cover_id wins when both are set.
+   */
+  google_cover_id: string | null;
   /** A cover lookup already ran for this book (found or not). */
   cover_checked: boolean;
   status: BookStatus;
@@ -168,7 +173,8 @@ export interface Book {
 
 /**
  * A search hit, shaped like the fields a book can hold. Only Open Library hits
- * carry `ol_work_key` and `cover_id`; the fallback providers leave them null.
+ * carry `ol_work_key` and `cover_id`, and only Google Books hits
+ * `google_cover_id`; the other providers leave them null.
  */
 export type BookSearchResult = Omit<
   Book,

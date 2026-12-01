@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import type { Book } from "@/lib/types";
+import { coverKey } from "@/lib/cover-url";
 import { Cover } from "./Cover";
 import { formatDate } from "./model";
 import { seriesOf } from "./series";
@@ -95,7 +96,7 @@ export function BookCard({
       >
         <div className={`relative aspect-[2/3] rounded-md overflow-hidden origin-left ${COVER_LIFT}`}>
           <motion.div layoutId={coverLayoutId(book.id)} className="w-full h-full">
-            <Cover coverId={book.cover_id} title={book.title} authors={book.authors} size="M" />
+            <Cover cover={coverKey(book)} title={book.title} authors={book.authors} size="M" />
           </motion.div>
 
           {/* The spine: a soft fold along the left edge, as on a real cover. */}

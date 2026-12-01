@@ -1,6 +1,7 @@
 "use client";
 
 import type { Book } from "@/lib/types";
+import { coverKey } from "@/lib/cover-url";
 import { Cover } from "./Cover";
 
 /** Covers shown in the box before the rest are counted as "+N". */
@@ -100,7 +101,7 @@ export function SeriesStack({
                       style={{ transitionDelay: `${i * 45}ms` }}
                     >
                       <Cover
-                        coverId={book.cover_id}
+                        cover={coverKey(book)}
                         title={book.title}
                         authors={book.authors}
                         size="M"

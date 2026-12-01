@@ -23,6 +23,7 @@ function book(id: number, fields: Partial<Book> = {}): Book {
     pages: null,
     ol_work_key: null,
     cover_id: null,
+    google_cover_id: null,
     cover_checked: false,
     status: "read",
     started_on: null,
@@ -175,6 +176,7 @@ describe("shelfMatcher", () => {
     isbn: null,
     pages: null,
     cover_id: null,
+    google_cover_id: null,
   });
 
   it("knows a work by its Open Library key", () => {

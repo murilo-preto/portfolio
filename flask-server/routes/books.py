@@ -27,6 +27,7 @@ from mysql.connector import Error, errorcode
 from users import resolve_user_id
 import book_lookup
 import goodreads
+import googlebooks
 import openlibrary
 
 import app
@@ -61,7 +62,7 @@ _WORK_KEY = re.compile(r"^OL\d{1,29}W$")
 
 _COLUMNS = """
     id, title, authors, published_year, isbn, pages, ol_work_key, cover_id,
-    cover_checked, status, started_on, finished_on, created_at
+    google_cover_id, cover_checked, status, started_on, finished_on, created_at
 """
 
 # Reading first, then what is done (newest finish first), then the wish list.
@@ -82,6 +83,7 @@ def _book_json(row):
         "pages": row["pages"],
         "ol_work_key": row["ol_work_key"],
         "cover_id": row["cover_id"],
+        "google_cover_id": row["google_cover_id"],
         "cover_checked": bool(row["cover_checked"]),
         "status": row["status"],
         "started_on": row["started_on"].isoformat() if row["started_on"] else None,
@@ -161,6 +163,15 @@ def _parse(data, partial):
         error = _optional_int(data, "cover_id", 1, MAX_COVER_ID, fields)
         if error:
             return None, error
+
+    if "google_cover_id" in data:
+        value = data["google_cover_id"]
+        if value is None:
+            fields["google_cover_id"] = None
+        elif isinstance(value, str) and googlebooks.VOLUME_ID.match(value):
+            fields["google_cover_id"] = value
+        else:
+            return None, "google_cover_id must be a Google Books volume id"
 
     if "isbn" in data:
         value = data["isbn"]
@@ -289,6 +300,8 @@ def create_book():
         "pages": int | null,
         "ol_work_key": "OL...W" | null,
         "cover_id": int | null,                an Open Library cover id
+        "google_cover_id": "string" | null,    a Google Books volume id, for
+                                               a book Open Library has no cover for
         "status": "want" | "reading" | "read", default "read"
         "started_on": "YYYY-MM-DD" | null,     not for "want"
         "finished_on": "YYYY-MM-DD" | null     "read" only, not before started_on
@@ -566,7 +579,8 @@ def fill_covers():
         500: Server error
     """
     pending_sql = (
-        "FROM books WHERE user_id = %s AND cover_id IS NULL AND NOT cover_checked"
+        "FROM books WHERE user_id = %s AND cover_id IS NULL "
+        "AND google_cover_id IS NULL AND NOT cover_checked"
     )
     try:
         with app.get_cursor(dictionary=True) as cursor:
@@ -588,7 +602,7 @@ def fill_covers():
         if looked_up and time.monotonic() > deadline:
             break
         try:
-            cover_id, work_key = book_lookup.find_cover(
+            cover_id, work_key, google_cover = book_lookup.find_cover(
                 book["title"], book["authors"], book["isbn"]
             )
         except book_lookup.SearchUnavailable as e:
@@ -596,11 +610,11 @@ def fill_covers():
             if not looked_up:
                 return jsonify({"error": "Book search is unavailable"}), 502
             break
-        looked_up.append((book["id"], cover_id, work_key))
+        looked_up.append((book["id"], cover_id, work_key, google_cover))
 
     try:
         with app.get_cursor(dictionary=True) as cursor:
-            for book_id, cover_id, work_key in looked_up:
+            for book_id, cover_id, work_key, google_cover in looked_up:
                 if work_key:
                     # Two editions on Goodreads can be one work on Open
                     # Library; the second keeps its cover but not the key.
@@ -615,10 +629,11 @@ def fill_covers():
                     UPDATE books
                     SET cover_checked = TRUE,
                         cover_id = COALESCE(cover_id, %s),
+                        google_cover_id = COALESCE(google_cover_id, %s),
                         ol_work_key = COALESCE(ol_work_key, %s)
                     WHERE id = %s AND user_id = %s
                     """,
-                    (cover_id, work_key, book_id, user_id),
+                    (cover_id, google_cover, work_key, book_id, user_id),
                 )
             cursor.execute(f"SELECT COUNT(*) AS n {pending_sql}", (user_id,))
             remaining = cursor.fetchone()["n"]
@@ -628,6 +643,6 @@ def fill_covers():
 
     return jsonify({
         "checked": len(looked_up),
-        "found": sum(1 for _, cover_id, _ in looked_up if cover_id),
+        "found": sum(1 for _, cover_id, _, google in looked_up if cover_id or google),
         "remaining": remaining,
     }), 200
