@@ -206,26 +206,61 @@ def search(query):
 # ─── Covers ──────────────────────────────────────────────────────────────────
 
 
+def _unseriesed(title):
+    """The title without a Goodreads series suffix, its subtitle kept."""
+    return _SERIES.sub("", title).strip()
+
+
+def _colon_parts(title):
+    """A title's whole, and its sides of the first colon when it has one:
+    "Mistborn: The Final Empire" is also "Mistborn" and "The Final Empire"."""
+    whole = _unseriesed(title)
+    head, sep, tail = whole.partition(":")
+    return whole, (head.strip(), tail.strip()) if sep else ()
+
+
+def _same_title(ours, theirs):
+    """The same title, or one side of the other's colon: a library keeps
+    "The Final Empire" for "Mistborn: The Final Empire", and "Into the
+    Labyrinth: Mage Errant" for "Into the Labyrinth". One title merely starting
+    with the other is not enough, as titles_match allows: a library holds whole
+    series, and "Dune" is not "Dune Messiah"."""
+    our_whole, our_sides = _colon_parts(ours)
+    their_whole, their_sides = _colon_parts(theirs)
+    a, b = _comparable(our_whole), _comparable(their_whole)
+    if not a or not b:
+        return False
+    return a == b or a in map(_comparable, their_sides) or b in map(_comparable, our_sides)
+
+
+def _close_title(ours, theirs):
+    """titles_close, but two titles sharing the part before a colon are
+    compared on the rest alone: "Mistborn: The Final Empire" and "Mistborn:
+    Secret History" share a series, not a book."""
+    _, our_sides = _colon_parts(ours)
+    _, their_sides = _colon_parts(theirs)
+    if our_sides and their_sides and _comparable(our_sides[0]) == _comparable(their_sides[0]):
+        return similarity(our_sides[1], their_sides[1]) >= COVER_THRESHOLD
+    return titles_close(ours, theirs)
+
+
 def _calibre_match(title, author, isbn, deadline):
     """The Calibre id of this book in the user's library, else None.
 
-    A hit by ISBN is the book. Otherwise a hit must have the same title, or a
-    close one with the author agreeing too. Unlike titles_match, one title
-    merely starting with the other is not enough: a library holds whole series,
-    and "Dune" is not "Dune Messiah". Calibre being down only means asking the
-    public providers instead.
+    A hit by ISBN is the book. Otherwise a hit must have the same title
+    (_same_title), or a close one (_close_title) with the author agreeing too.
+    Calibre being down only means asking the public providers instead.
     """
     try:
-        candidates = calibre.cover_candidates(plain_title(title), author, isbn, deadline)
+        candidates = calibre.cover_candidates(_unseriesed(title), author, isbn, deadline)
     except SearchUnavailable as e:
         logger.warning(f"Calibre cover lookup failed: {e}")
         return None
-    ours = _comparable(plain_title(title))
     for book_id, theirs, their_authors, by_isbn in candidates:
-        if by_isbn or (ours and _comparable(plain_title(theirs)) == ours):
+        if by_isbn or _same_title(title, theirs):
             return book_id
     for book_id, theirs, their_authors, _ in candidates:
-        if titles_close(title, theirs) and authors_agree(author, their_authors):
+        if _close_title(title, theirs) and authors_agree(author, their_authors):
             return book_id
     return None
 

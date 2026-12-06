@@ -162,8 +162,14 @@ def cover_candidates(title, author, isbn, deadline=None):
     found = []
     if isbn:
         found += [(i, meta, True) for i, meta in _books(f"identifiers:isbn:{isbn}", 1, deadline)]
-    if title.strip():
-        q = f"title:{_quoted(title)}" + (f" and authors:{_quoted(author)}" if author else "")
+    # A library may keep either side of a colon as the title: "The Final
+    # Empire" for "Mistborn: The Final Empire".
+    head, sep, tail = title.partition(":")
+    titles = [title] + ([part.strip() for part in (head, tail) if len(part.strip()) >= 3] if sep else [])
+    for wanted in titles:
+        if not wanted.strip():
+            continue
+        q = f"title:{_quoted(wanted)}" + (f" and authors:{_quoted(author)}" if author else "")
         found += [(i, meta, False) for i, meta in _books(q, 5, deadline)]
     seen, candidates = set(), []
     for book_id, meta, by_isbn in found:

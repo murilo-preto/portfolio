@@ -1637,6 +1637,27 @@ class TestCalibreCoverFill:
         stored = _listing(client, alice)[0]
         assert stored["calibre_id"] is None and stored["cover_checked"] is True
 
+    def test_a_series_prefix_finds_the_book_not_its_sibling(self, client, alice, with_calibre):
+        _book(client, alice, title="Mistborn: The Final Empire (Mistborn, #1)",
+              authors="Brandon Sanderson")
+        sanderson = ["Brandon Sanderson"]
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            # By the whole title, then "Mistborn", then "The Final Empire".
+            (CALIBRE_SEARCH, [{"book_ids": [155]}, {"book_ids": [155]}, {"book_ids": [142]}]),
+            (CALIBRE_BOOKS, [
+                {"155": {"title": "Mistborn: Secret History", "authors": sanderson}},
+                {"155": {"title": "Mistborn: Secret History", "authors": sanderson}},
+                {"142": {"title": "The Final Empire", "authors": sanderson}},
+            ]),
+        )) as urlopen:
+            self._fill(client, alice)
+
+        assert _listing(client, alice)[0]["calibre_id"] == 142
+        searched = [c.args[0].full_url for c in urlopen.call_args_list
+                    if CALIBRE_SEARCH in c.args[0].full_url]
+        assert "title%3A%22The+Final+Empire%22" in searched[2]
+
     def test_an_unreachable_library_falls_back_to_open_library(self, client, alice, with_calibre):
         _book(client, alice, title="The Hobbit", authors="J.R.R. Tolkien")
 
