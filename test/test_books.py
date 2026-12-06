@@ -126,13 +126,18 @@ class TestCreate:
         assert book["started_on"] == "2026-03-01"
         assert book["finished_on"] == "2026-03-09"
 
+    def test_a_google_books_cover_is_kept(self, client, alice):
+        book = _book(client, alice, title="Mage Errant", google_cover_id="jdbf0QEACAAJ")
+        assert book["google_cover_id"] == "jdbf0QEACAAJ"
+        assert book["cover_id"] is None
+
     def test_a_title_alone_is_enough_and_defaults_to_read(self, client, alice):
         book = _book(client, alice, title="  Typed by hand  ")
 
         assert book["title"] == "Typed by hand"
         assert book["status"] == "read"
         for key in ("authors", "published_year", "isbn", "pages", "ol_work_key",
-                    "cover_id", "started_on", "finished_on"):
+                    "cover_id", "google_cover_id", "started_on", "finished_on"):
             assert book[key] is None
 
     def test_the_same_open_library_work_is_refused_twice(self, client, alice):
@@ -179,6 +184,9 @@ class TestValidation:
         ({"title": "x", "pages": 0}, "pages"),
         ({"title": "x", "pages": 70000}, "pages"),
         ({"title": "x", "cover_id": -1}, "cover_id"),
+        ({"title": "x", "google_cover_id": "http://example.com/x.jpg"}, "google_cover_id"),
+        ({"title": "x", "google_cover_id": "a" * 21}, "google_cover_id"),
+        ({"title": "x", "google_cover_id": 42}, "google_cover_id"),
         ({"title": "x", "isbn": "12345"}, "isbn"),
         ({"title": "x", "isbn": "97805477737X2"}, "isbn"),
         ({"title": "x", "ol_work_key": "OL123M"}, "ol_work_key"),
@@ -390,6 +398,7 @@ class TestSearch:
             "pages": 183,
             "ol_work_key": "OL59844W",
             "cover_id": 8236472,
+            "google_cover_id": None,
         }
         assert bare["title"] == "Bare"
         assert bare["ol_work_key"] is None and bare["cover_id"] is None
@@ -519,6 +528,16 @@ GOOGLE_VOLUME = {"volumeInfo": {
 }}
 
 
+# A volume Google has a cover image for: it lists imageLinks.
+GOOGLE_VOLUME_WITH_COVER = {
+    "id": "jdbf0QEACAAJ",
+    "volumeInfo": {
+        "title": "Mage Errant", "authors": ["John Bierce"],
+        "imageLinks": {"thumbnail": "http://books.google.com/books/content?id=jdbf0QEACAAJ"},
+    },
+}
+
+
 class TestSearchFallback:
     def _search(self, client, user, q):
         return client.get("/books/search", query_string={"q": q}, headers=user[1])
@@ -552,9 +571,25 @@ class TestSearchFallback:
             "pages": 264,
             "ol_work_key": None,
             "cover_id": None,
+            # GOOGLE_VOLUME lists no image.
+            "google_cover_id": None,
         }]
         google = urlopen.call_args_list[-1].args[0].full_url
         assert "key=server-key" in google and "q=earthsea" in google
+
+    def test_a_google_hit_with_an_image_carries_its_volume_id(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        no_image = {**GOOGLE_VOLUME, "id": "noImage00001"}
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}),
+            (GOOGLE, {"items": [GOOGLE_VOLUME_WITH_COVER, no_image]}),
+        )):
+            results = self._search(client, alice, "mage errant").get_json()["results"]
+        # Only a volume that lists an image has one; the other would get
+        # Google's "image not available" picture.
+        assert [r["google_cover_id"] for r in results] == ["jdbf0QEACAAJ", None]
 
     def test_google_books_answers_when_open_library_has_nothing(
         self, client, alice, monkeypatch
@@ -624,7 +659,7 @@ class TestSearchFallback:
         assert body["results"] == [{
             "title": "The Hobbit", "authors": "J. R. R. Tolkien",
             "published_year": 1937, "isbn": None, "pages": None,
-            "ol_work_key": None, "cover_id": None,
+            "ol_work_key": None, "cover_id": None, "google_cover_id": None,
         }]
         # Open Library said it was down, so it was not asked a second time.
         ol_calls = [c for c in urlopen.call_args_list if OL in c.args[0].full_url]
@@ -1034,6 +1069,65 @@ class TestCoverFill:
         stored = _listing(client, alice)[0]
         assert (stored["cover_id"], stored["ol_work_key"]) == (8236472, "OL59844W")
 
+    def test_google_books_own_cover_when_open_library_has_none(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="Mage Errant", authors="John Bierce")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, {"items": [GOOGLE_VOLUME_WITH_COVER]}),
+        )):
+            assert self._fill(client, alice).get_json() == {
+                "checked": 1, "found": 1, "remaining": 0,
+            }
+        stored = _listing(client, alice)[0]
+        assert stored["cover_id"] is None
+        assert stored["google_cover_id"] == "jdbf0QEACAAJ"
+        assert stored["cover_checked"] is True
+
+    def test_open_library_by_googles_isbn_beats_googles_image(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="A Wizard of Earthsea", authors="Ursula K. Le Guin")
+        volume = {"id": "earthsea0001", "volumeInfo": {
+            **GOOGLE_VOLUME["volumeInfo"], "imageLinks": {"thumbnail": "x"},
+        }}
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_answers(
+            {"docs": []},
+            {"docs": []},
+            {"items": [volume]},
+            {"docs": [{"key": "/works/OL59844W", "title": "A Wizard of Earthsea",
+                       "cover_i": 8236472}]},
+        )):
+            self._fill(client, alice)
+        stored = _listing(client, alice)[0]
+        assert (stored["cover_id"], stored["google_cover_id"]) == (8236472, None)
+
+    def test_a_google_volume_with_another_title_lends_no_cover(
+        self, client, alice, monkeypatch
+    ):
+        monkeypatch.setenv("GOOGLE_BOOKS_API_KEY", "server-key")
+        _book(client, alice, title="Against the Gods", authors="Mars Gravity")
+        other = {**GOOGLE_VOLUME_WITH_COVER,
+                 "volumeInfo": {**GOOGLE_VOLUME_WITH_COVER["volumeInfo"],
+                                "title": "Twelve Against the Gods"}}
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": []}), (GOOGLE, {"items": [other]}),
+        )):
+            assert self._fill(client, alice).get_json()["found"] == 0
+        assert _listing(client, alice)[0]["google_cover_id"] is None
+
+    def test_a_book_with_a_google_cover_is_not_looked_up_again(self, client, alice):
+        _book(client, alice, title="Mage Errant", google_cover_id="jdbf0QEACAAJ")
+
+        with patch.object(book_http.urllib.request, "urlopen") as urlopen:
+            assert self._fill(client, alice).get_json()["checked"] == 0
+        urlopen.assert_not_called()
+
     def test_a_failing_google_books_still_marks_the_book_checked(
         self, client, alice, monkeypatch
     ):
@@ -1055,10 +1149,21 @@ def _jpeg(fill=b"\x01", size=64):
     return b"\xff\xd8\xff" + fill * size
 
 
-def _store(client, user, book, size="M", image=None, cover_id=None):
+def _key(book):
+    """The book's cover as the page names it (lib/cover-url.ts coverKey)."""
+    if book["cover_id"] is not None:
+        return str(book["cover_id"])
+    return f"g-{book['google_cover_id']}" if book["google_cover_id"] else None
+
+
+EARTHSEA_KEY = str(EARTHSEA["cover_id"])
+MAGE_ERRANT = {"title": "Mage Errant", "google_cover_id": "jdbf0QEACAAJ"}
+
+
+def _store(client, user, book, size="M", image=None, cover=None):
     return client.put(
         f"/books/{book['id']}/cover/{size}",
-        query_string={"cover_id": cover_id if cover_id is not None else book["cover_id"]},
+        query_string={"cover": cover if cover is not None else _key(book)},
         headers={**user[1], "Content-Type": "image/jpeg"},
         data=image if image is not None else _jpeg(),
     )
@@ -1075,10 +1180,10 @@ def _upload(client, user, book, image=None):
 def _cover_rows(book_id):
     with get_cursor() as cursor:
         cursor.execute(
-            "SELECT size, cover_id FROM book_covers WHERE book_id = %s ORDER BY size",
+            "SELECT size, cover_key FROM book_covers WHERE book_id = %s ORDER BY size",
             (book_id,),
         )
-        return [(r["size"], r["cover_id"]) for r in cursor.fetchall()]
+        return [(r["size"], r["cover_key"]) for r in cursor.fetchall()]
 
 
 class TestCovers:
@@ -1129,11 +1234,11 @@ class TestCovers:
         assert _store(client, alice, book, "M", image).status_code == 400
         assert _cover_rows(book["id"]) == []
 
-    @pytest.mark.parametrize("cover_id", ["", "abc", "0", "4294967296"])
-    def test_a_bad_cover_id_is_refused(self, client, alice, cover_id):
+    @pytest.mark.parametrize("cover", ["", "abc", "0", "4294967296", "g-", "g-has.dot"])
+    def test_a_bad_cover_key_is_refused(self, client, alice, cover):
         book = _book(client, alice, **EARTHSEA)
         response = client.put(
-            f"/books/{book['id']}/cover/M?cover_id={cover_id}",
+            f"/books/{book['id']}/cover/M?cover={cover}",
             headers={**alice[1], "Content-Type": "image/jpeg"},
             data=_jpeg(),
         )
@@ -1142,12 +1247,12 @@ class TestCovers:
     def test_an_image_of_another_cover_is_refused(self, client, alice):
         """A fetch for a cover the book has since dropped must not land on it."""
         book = _book(client, alice, **EARTHSEA)
-        assert _store(client, alice, book, "M", cover_id=111).status_code == 409
+        assert _store(client, alice, book, "M", cover="111").status_code == 409
         assert _cover_rows(book["id"]) == []
 
     def test_a_book_without_a_cover_id_keeps_nothing(self, client, alice):
         book = _book(client, alice, title="Typed in")
-        assert _store(client, alice, book, "M", cover_id=8236472).status_code == 409
+        assert _store(client, alice, book, "M", cover="8236472").status_code == 409
 
     def test_changing_the_cover_drops_the_old_images(self, client, alice):
         book = _book(client, alice, **EARTHSEA)
@@ -1167,7 +1272,7 @@ class TestCovers:
             f"/books/{book['id']}", headers=alice[1],
             json={"title": "Earthsea", "cover_id": EARTHSEA["cover_id"]},
         )
-        assert _cover_rows(book["id"]) == [("M", EARTHSEA["cover_id"])]
+        assert _cover_rows(book["id"]) == [("M", EARTHSEA_KEY)]
 
     def test_another_users_book_is_a_404_both_ways(self, client, alice, bob):
         book = _book(client, alice, **EARTHSEA)
@@ -1195,6 +1300,44 @@ class TestCovers:
 
         assert client.delete(f"/books/{book['id']}", headers=alice[1]).status_code == 200
         assert _cover_rows(book["id"]) == []
+
+    def test_a_url_naming_an_old_cover_is_not_given_the_new_one(self, client, alice):
+        """The Next.js route caches each URL forever, so it names the cover it
+        wants; Flask serves only that one."""
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+
+        url = f"/books/{book['id']}/cover/M"
+        assert client.get(url, headers=alice[1], query_string={"cover": EARTHSEA_KEY}).status_code == 200
+        assert client.get(url, headers=alice[1], query_string={"cover": "111"}).status_code == 404
+
+    def test_a_google_books_cover_is_kept_under_its_key(self, client, alice):
+        book = _book(client, alice, **MAGE_ERRANT)
+
+        assert _store(client, alice, book, "M", _jpeg(b"\x05")).status_code == 204
+        assert _cover_rows(book["id"]) == [("M", "g-jdbf0QEACAAJ")]
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).data == _jpeg(b"\x05")
+
+    def test_a_google_book_refuses_an_open_library_image(self, client, alice):
+        book = _book(client, alice, **MAGE_ERRANT)
+        assert _store(client, alice, book, "M", cover="8236472").status_code == 409
+
+    def test_open_library_winning_over_google_drops_googles_images(self, client, alice):
+        """An Open Library cover found later takes over; Google's image is stale."""
+        book = _book(client, alice, **MAGE_ERRANT)
+        _store(client, alice, book, "M")
+
+        client.patch(f"/books/{book['id']}", headers=alice[1], json={"cover_id": 8236472})
+        assert _cover_rows(book["id"]) == []
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).status_code == 404
+
+    def test_a_google_id_beside_an_open_library_cover_changes_nothing(self, client, alice):
+        """Open Library's cover wins, so the shown cover, and its images, stay."""
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+
+        client.patch(f"/books/{book['id']}", headers=alice[1], json={"google_cover_id": "jdbf0QEACAAJ"})
+        assert _cover_rows(book["id"]) == [("M", EARTHSEA_KEY)]
 
     def test_a_cover_needs_a_token(self, client, alice):
         book = _book(client, alice, **EARTHSEA)
@@ -1247,7 +1390,7 @@ class TestUploadedCovers:
         _upload(client, alice, book)
 
         client.delete(f"/books/{book['id']}/cover/upload", headers=alice[1])
-        assert _cover_rows(book["id"]) == [("M", EARTHSEA["cover_id"])]
+        assert _cover_rows(book["id"]) == [("M", EARTHSEA_KEY)]
 
     def test_changing_the_open_library_cover_keeps_the_upload(self, client, alice):
         book = _book(client, alice, **EARTHSEA)

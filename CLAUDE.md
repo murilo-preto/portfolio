@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **901 Python tests and 140
+integration, e2e — against the full stack. Expect **917 Python tests and 147
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -164,7 +164,7 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   seeds; a test asserts it, because the baseline is frozen and cannot follow
 - `flask-server/book_lookup.py` — the bookshelf's book search and cover
   lookup, and all of Flask's **outbound calls to third parties** (the other is
-  the Next.js cover fetch, `lib/open-library-cover.ts`). It asks
+  the Next.js cover fetch, `lib/cover-sources.ts`). It asks
   `openlibrary.py` first, then `googlebooks.py` (only when
   `GOOGLE_BOOKS_API_KEY` is set: Google's keyless quota is zero), and when
   nothing matches as typed, close matches: Open Library with wildcard prefixes
@@ -174,8 +174,11 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   budget per lookup. A provider failure only moves on to the next; the search
   is a 502 only when every provider failed, and the page falls back to manual
   entry. `find_cover` takes an exact title, then a close title whose author
-  agrees, then an ISBN from Google Books: a placeholder beats another book's
-  cover. Only Open Library cover ids are stored. `POST /books/covers/fill`
+  agrees, then an ISBN from Google Books, then Google's own image of a volume
+  whose title agrees: a placeholder beats another book's cover. A book stores
+  an Open Library `cover_id` or, failing that, a Google `google_cover_id` (a
+  volume id, never a URL; only volumes listing `imageLinks` have a cover).
+  `POST /books/covers/fill`
   does 5 books per call under a 10 s budget, because a lookup may take 15 s
   and gunicorn kills a worker at 30 s. Tests patch `urlopen`, so no test
   reaches the network
@@ -188,16 +191,22 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 - `next-version/lib/constants.ts` — API endpoint constants
 - `next-version/lib/flask-client.ts` — `fetchWithTokenRefresh` utility used by all authenticated API routes; `fetchFlaskRaw` + `withRefreshedToken` for routes whose answer is not JSON (cover images)
 - `next-version/lib/proxy-headers.ts` — relays the caller's address to Flask under the shared secret
-- `next-version/lib/open-library-cover.ts` — fetches cover images from
-  covers.openlibrary.org, the one outbound call not made by Flask, for the
-  cover routes, which are the Next.js routes that are not thin proxies. Cover
-  images are **stored in MySQL** (`book_covers`, migration 015: one row per
-  book and size, cascading from `books`; size `U` is the user's upload).
-  `/api/books/<id>/covers/<coverId>-<size>.jpg` asks Flask for the stored
-  image and, on a 404, fetches it from Open Library and `PUT`s it to Flask to
-  keep, so Open Library is asked once per book and size.
+- `next-version/lib/cover-sources.ts` — fetches cover images from
+  covers.openlibrary.org and books.google.com, the one outbound call not made
+  by Flask, for the cover routes, which are the Next.js routes that are not
+  thin proxies. The upstream URL is built from the id alone, so a request can
+  only reach those two hosts; Google's non-JPEG "image not available"
+  placeholder counts as a missing cover. Cover images are **stored in MySQL**
+  (`book_covers`, migration 017: one row per book and size, cascading from
+  `books`, each named by its `cover_key`, the same key `coverKey` in
+  `lib/cover-url.ts` and `_cover_key` in `routes/books.py` give: the Open
+  Library cover id, which wins, else `g-<volume id>`; size `U` is the user's
+  upload). `/api/books/<id>/covers/<key>-<size>.jpg` asks Flask for the stored
+  image and, on a 404, fetches it from the source and `PUT`s it to Flask to
+  keep, so a source is asked once per book and size. Flask serves an image
+  only while it is the book's current cover, and the one the URL names.
   `/api/books/<id>/covers/upload-<n>.jpg` serves an upload, versioned by
-  `books.cover_upload` so each URL stays immutable. `/api/books/covers/<id>-<size>.jpg`
+  `books.cover_upload` so each URL stays immutable. `/api/books/covers/<key>-<size>.jpg`
   passes a search hit's cover through, unstored. The fetch is in Next.js because
   a big shelf's first load asks for dozens of images at once, which would tie
   up gunicorn's eight slots; Flask's cover reads and stores are single-row and
@@ -217,11 +226,11 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   - `user/books/` — bookshelf (read / reading / want to read). Metadata and
     cover images, never the books. A shelved book's cover loads from
     `/api/books/<id>/covers/…` (`bookCoverUrl` in `lib/cover-url.ts`; pass the
-    book to `Cover`), a search hit's from `/api/books/covers/<id>-<S|M|L>.jpg`
-    (`coverUrl`), never from covers.openlibrary.org directly; search goes
-    through Flask. A user's own cover is resized and re-encoded to JPEG in the
-    browser (`lib/resize-cover.ts`) before upload, so Flask needs no imaging
-    library. The shelf's parts are in
+    book to `Cover`), a search hit's from `/api/books/covers/<key>-<S|M|L>.jpg`
+    (`coverKey` and `coverUrl`; pass `cover`), never from Open Library or
+    Google directly; search goes through Flask. A user's own cover is resized
+    and re-encoded to JPEG in the browser (`lib/resize-cover.ts`) before
+    upload, so Flask needs no imaging library. The shelf's parts are in
     `components/books/`: series come from titles (`series.ts`, pure and
     unit-tested), the filter, sort, year grouping and stats are in `shelf.ts`
     (likewise). On the shelf a series is a box set two columns wide

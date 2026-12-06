@@ -88,35 +88,35 @@ function DrawnCover({
 }
 
 /**
- * A book's cover: its uploaded image, or Open Library's, when there is one; a
- * drawn cover when there isn't or it fails to load.
+ * A book's cover: its uploaded image, or Open Library's or Google Books', when
+ * there is one; a drawn cover when there isn't or it fails to load.
  *
  * Give a shelved book as `book`: its cover is stored with it in MySQL and
- * served by app/api/books/[id]/covers. Give only `coverId` where there is no
- * book yet (a search hit, the add form): that is passed through from Open
- * Library, not kept.
+ * served by app/api/books/[id]/covers. Give only `cover`, the source's key
+ * (lib/cover-url.ts coverKey), where there is no book yet (a search hit, the
+ * add form): that is passed through from the source, not kept.
  *
  * While the image loads, a shimmer holds its place, and the image fades in
- * over it. A failed load is retried once, after a pause. Open Library is asked
- * with `?default=false`, so it answers 404 rather than a 1x1 blank for an id
- * with no image; that lands in onError too, and the size check catches the
- * blank if it comes anyway.
+ * over it. A failed load is retried once, after a pause. The cover routes
+ * answer 404 rather than a blank or a placeholder for a cover with no image;
+ * that lands in onError too, and the size check catches a 1x1 blank if it
+ * comes anyway.
  */
 export function Cover({
   book,
-  coverId = null,
+  cover = null,
   title,
   authors = null,
   size,
 }: {
   book?: CoverBook;
-  coverId?: number | null;
+  cover?: string | null;
   title: string;
   authors?: string | null;
   size: Size;
 }) {
   const url = (s: Size) =>
-    book ? bookCoverUrl(book, s) : coverId != null ? coverUrl(coverId, s) : null;
+    book ? bookCoverUrl(book, s) : cover != null ? coverUrl(cover, s) : null;
   const src = url(size);
   if (src == null) {
     return <DrawnCover title={title} authors={authors} size={size} />;

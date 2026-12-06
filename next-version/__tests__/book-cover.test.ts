@@ -9,7 +9,8 @@
  * `fetch` is mocked, so nothing reaches Flask or Open Library.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetCoverFetches } from "@/lib/open-library-cover";
+import { resetCoverFetches } from "@/lib/cover-sources";
+import { bookCoverUrl, coverKey, coverUrl } from "@/lib/cover-url";
 
 let cookieJar: Map<string, string>;
 
@@ -27,6 +28,7 @@ const passthrough = await import("@/app/api/books/covers/[file]/route");
 
 const FLASK = "http://flask:3000";
 const OPEN_LIBRARY = "https://covers.openlibrary.org/b/id/";
+const GOOGLE = "https://books.google.com/books/content";
 
 const fetchMock = vi.fn();
 
@@ -46,18 +48,22 @@ function json(status: number, body: unknown = {}, extra: Record<string, string> 
 
 /**
  * Routes the mocked fetch by URL: `flask` answers anything sent to Flask,
- * `openLibrary` anything sent to covers.openlibrary.org.
+ * `openLibrary` anything sent to covers.openlibrary.org, `google` anything
+ * sent to books.google.com.
  */
 function serve({
   flask = () => json(404),
   openLibrary = () => jpeg(),
+  google = () => jpeg(),
 }: {
   flask?: (url: string, init: RequestInit) => Response | Promise<Response>;
   openLibrary?: (url: string) => Response | Promise<Response>;
+  google?: (url: string) => Response | Promise<Response>;
 }) {
   fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
     if (url.startsWith(FLASK)) return flask(url, init);
     if (url.startsWith(OPEN_LIBRARY)) return openLibrary(url);
+    if (url.startsWith(GOOGLE)) return google(url);
     throw new Error(`unexpected fetch ${url}`);
   });
 }
@@ -104,6 +110,8 @@ describe("a shelved book's cover", () => {
     ["7", "1-M.png"],
     ["7", "4294967296-M.jpg"],
     ["7", "upload-0.jpg"],
+    ["7", "g-has.dot-M.jpg"],
+    ["7", "g-123456789012345678901-M.jpg"],
     ["0", "1-M.jpg"],
     ["x", "1-M.jpg"],
   ])("answers 404 for what is not a cover (%s, %s)", async (id, file) => {
@@ -123,7 +131,8 @@ describe("a shelved book's cover", () => {
     expect(new Uint8Array(await res.arrayBuffer())[0]).toBe(7);
 
     const [[url, init]] = fetchMock.mock.calls;
-    expect(url).toBe(`${FLASK}/books/7/cover/M`);
+    // The key goes along, so Flask never answers an old URL with a new cover.
+    expect(url).toBe(`${FLASK}/books/7/cover/M?cover=8236472`);
     expect(init.headers.Authorization).toBe("Bearer token");
     expect(calls(OPEN_LIBRARY)).toHaveLength(0);
   });
@@ -145,7 +154,7 @@ describe("a shelved book's cover", () => {
     expect(olInit.headers).toEqual({ "User-Agent": "Namu/1.0" });
 
     const put = calls(FLASK).find(([, init]) => init?.method === "PUT")!;
-    expect(put[0]).toBe(`${FLASK}/books/7/cover/L?cover_id=8236472`);
+    expect(put[0]).toBe(`${FLASK}/books/7/cover/L?cover=8236472`);
     expect(put[1].headers["Content-Type"]).toBe("image/jpeg");
     expect(put[1].headers.Authorization).toBe("Bearer token");
     expect(new Uint8Array(put[1].body)[0]).toBe(9);
@@ -252,6 +261,70 @@ describe("a shelved book's cover", () => {
     expect(res.status).toBe(404);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(calls(OPEN_LIBRARY)).toHaveLength(0);
+  });
+});
+
+describe("Google Books covers", () => {
+  it("fetches a volume's cover from Google, sized, and hands it to Flask", async () => {
+    serve({
+      flask: (_url, init) => (init.method === "PUT" ? new Response(null, { status: 204 }) : json(404)),
+      google: () => jpeg(100, 3),
+    });
+
+    const res = await getStored("7", "g-jdbf0QEACAAJ-M.jpg");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Cover-Source")).toBe("google");
+
+    const [[googleUrl]] = calls(GOOGLE);
+    expect(googleUrl).toBe(
+      "https://books.google.com/books/content?id=jdbf0QEACAAJ" +
+        "&printsec=frontcover&img=1&zoom=1&fife=w400",
+    );
+    expect(calls(FLASK)[0][0]).toBe(`${FLASK}/books/7/cover/M?cover=g-jdbf0QEACAAJ`);
+    const put = calls(FLASK).find(([, init]) => init?.method === "PUT")!;
+    expect(put[0]).toBe(`${FLASK}/books/7/cover/M?cover=g-jdbf0QEACAAJ`);
+    expect(calls(OPEN_LIBRARY)).toHaveLength(0);
+  });
+
+  it("treats Google's 'image not available' picture as no cover, storing nothing", async () => {
+    serve({
+      google: () =>
+        new Response(new Uint8Array(1269), { status: 200, headers: { "content-type": "image/png" } }),
+    });
+
+    const res = await getStored("7", "g-AAAAAAAAAAAA-S.jpg");
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=86400");
+    expect(calls(FLASK).some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("passes a search hit's Google cover through", async () => {
+    serve({ google: () => jpeg(10, 5) });
+    const res = await getPassthrough("g-jdbf0QEACAAJ-L.jpg");
+    expect(res.status).toBe(200);
+    expect(calls(GOOGLE)[0][0]).toContain("fife=w800");
+    expect(calls(FLASK)).toHaveLength(0);
+  });
+});
+
+describe("cover URLs", () => {
+  const book = { id: 7, cover_id: null, google_cover_id: null, cover_upload: null };
+
+  it("names a cover by Open Library's id, else Google's, else none", () => {
+    expect(coverKey({ cover_id: 8236472, google_cover_id: "jdbf0QEACAAJ" })).toBe("8236472");
+    expect(coverKey({ cover_id: null, google_cover_id: "jdbf0QEACAAJ" })).toBe("g-jdbf0QEACAAJ");
+    expect(coverKey({ cover_id: null, google_cover_id: null })).toBeNull();
+    expect(coverUrl("g-jdbf0QEACAAJ", "L")).toBe("/api/books/covers/g-jdbf0QEACAAJ-L.jpg");
+  });
+
+  it("gives a shelved book its upload first, then its source's cover, else none", () => {
+    expect(bookCoverUrl({ ...book, cover_id: 8236472, google_cover_id: "x", cover_upload: 3 }, "M"))
+      .toBe("/api/books/7/covers/upload-3.jpg");
+    expect(bookCoverUrl({ ...book, cover_id: 8236472, google_cover_id: "x" }, "M"))
+      .toBe("/api/books/7/covers/8236472-M.jpg");
+    expect(bookCoverUrl({ ...book, google_cover_id: "jdbf0QEACAAJ" }, "S"))
+      .toBe("/api/books/7/covers/g-jdbf0QEACAAJ-S.jpg");
+    expect(bookCoverUrl(book, "L")).toBeNull();
   });
 });
 

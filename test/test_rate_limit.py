@@ -145,7 +145,7 @@ class TestBookCoversAreExempt:
                 assert client.get("/books/1/cover/M", headers=alice).status_code == 404
                 assert client.get("/books/1/cover/upload", headers=alice).status_code == 404
                 assert client.put(
-                    "/books/1/cover/M?cover_id=5", headers=alice, data=self.JPEG
+                    "/books/1/cover/M?cover=5", headers=alice, data=self.JPEG
                 ).status_code == 404
 
     def test_uploading_a_cover_keeps_the_default_limit(self, client):

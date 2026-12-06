@@ -1,18 +1,20 @@
 import { NextResponse } from "next/server";
 import { FLASK_BASE_URL } from "@/lib/constants";
 import { fetchFlaskRaw, withRefreshedToken } from "@/lib/flask-client";
-import { fetchOpenLibraryCover, parseCoverFile } from "@/lib/open-library-cover";
+import { fetchCover, parseCoverFile } from "@/lib/cover-sources";
 
 // A shelved book's cover, stored with the book in MySQL (Flask's book_covers).
 //
-//   <coverId>-<S|M|L>.jpg  Open Library's cover. Served from Flask when stored;
-//                          otherwise fetched from Open Library here (see
-//                          lib/open-library-cover.ts for why here), handed to
-//                          Flask to keep, and served.
-//   upload-<n>.jpg         The user's own cover, version n. Flask only.
+//   <key>-<S|M|L>.jpg  The cover from its source, keyed as lib/cover-url.ts
+//                      coverKey names it: an Open Library cover id, or "g-"
+//                      and a Google Books volume id. Served from Flask when
+//                      stored; otherwise fetched from the source here (see
+//                      lib/cover-sources.ts for why here), handed to Flask to
+//                      keep, and served.
+//   upload-<n>.jpg     The user's own cover, version n. Flask only.
 //
 // Either URL names one image forever: a book whose cover changes gets a new
-// cover id or upload version, so a new URL.
+// cover key or upload version, so a new URL.
 
 type RouteContext = { params: Promise<{ id: string; file: string }> };
 
@@ -51,7 +53,12 @@ export async function GET(_req: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "No such cover" }, { status: 404 });
   }
   const book = `${FLASK_BASE_URL}/books/${id}/cover`;
-  const path = cover.kind === "upload" ? `${book}/upload` : `${book}/${cover.size}`;
+  // The key goes along so Flask answers only for the cover this URL names,
+  // never the book's newer one under an old, forever-cached URL.
+  const path =
+    cover.kind === "upload"
+      ? `${book}/upload`
+      : `${book}/${cover.size}?cover=${encodeURIComponent(cover.key)}`;
 
   const stored = await askFlask(path);
   if (stored === "no-token") {
@@ -71,20 +78,19 @@ export async function GET(_req: Request, { params }: RouteContext) {
     return stored ? withRefreshedToken(stored, status(404)) : status(502);
   }
 
-  const result = await fetchOpenLibraryCover(cover.id, cover.size);
+  const result = await fetchCover(cover);
   if (result.kind === "missing") return status(404, A_DAY);
   if (result.kind === "unavailable") return status(502);
 
   // Keep it. Flask refuses it if the book is not the caller's or no longer
   // has this cover; either way the image itself is public and still served.
-  const kept = await askFlask(`${book}/${cover.size}?cover_id=${cover.id}`, {
-    method: "PUT",
-    headers: { "Content-Type": "image/jpeg" },
-    body: result.bytes,
-  });
+  const kept = await askFlask(
+    `${book}/${cover.size}?cover=${encodeURIComponent(cover.key)}`,
+    { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: result.bytes },
+  );
   if (kept instanceof Response && !kept.ok) {
-    console.warn(`Cover ${cover.id}-${cover.size} of book ${id} not stored: ${kept.status}`);
+    console.warn(`Cover ${cover.key}-${cover.size} of book ${id} not stored: ${kept.status}`);
   }
-  const response = image(result.bytes, "openlibrary");
+  const response = image(result.bytes, cover.source);
   return kept instanceof Response ? withRefreshedToken(kept, response) : response;
 }

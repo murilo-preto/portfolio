@@ -22,6 +22,7 @@ function book(id: number, title: string): Book {
     pages: null,
     ol_work_key: null,
     cover_id: null,
+    google_cover_id: null,
     cover_checked: false,
     cover_upload: null,
     status: "read",

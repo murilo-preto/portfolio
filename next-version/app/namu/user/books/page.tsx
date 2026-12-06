@@ -8,6 +8,7 @@ import { BookCard } from "@/components/books/BookCard";
 import { BookDetail } from "@/components/books/BookDetail";
 import { BookForm } from "@/components/books/BookForm";
 import { Cover } from "@/components/books/Cover";
+import { coverKey } from "@/lib/cover-url";
 import {
   EMPTY_FORM,
   SECTIONS,
@@ -196,7 +197,7 @@ function AddBook({
                   onClick={() => setPicked(formFromBook(r))}
                   className="w-full flex gap-3 items-center p-2 text-left hover:bg-surface-hover transition-colors"
                 >
-                  <Cover coverId={r.cover_id} title={r.title} size="S" />
+                  <Cover cover={coverKey(r)} title={r.title} size="S" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium truncate">{r.title}</span>
                     <span className="block text-xs text-muted truncate">

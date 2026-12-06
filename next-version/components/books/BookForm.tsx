@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { BookStatus } from "@/lib/types";
+import { coverKey } from "@/lib/cover-url";
 import { Cover } from "./Cover";
 import { SECTIONS, STATUS_LABELS, type FormValues } from "./model";
 import { Field, GHOST_BUTTON_CLASS, INPUT_CLASS, PRIMARY_BUTTON_CLASS } from "./ui";
@@ -36,12 +37,14 @@ export function BookForm({
     }
   }
 
+  const formCover = coverKey({ cover_id: form.coverId, google_cover_id: form.googleCoverId });
+
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <div className="flex gap-4">
-        {form.coverId != null && (
+        {formCover != null && (
           <div className="w-20 shrink-0 hidden sm:block">
-            <Cover coverId={form.coverId} title={form.title} authors={form.authors} size="M" />
+            <Cover cover={formCover} title={form.title} authors={form.authors} size="M" />
           </div>
         )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
