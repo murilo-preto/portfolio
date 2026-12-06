@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Book } from "@/lib/types";
-import { coverUrl } from "@/lib/cover-url";
+import { bookCoverUrl } from "@/lib/cover-url";
 import { paletteSlot } from "./Cover";
 import { seriesProgress } from "./series";
 
@@ -150,7 +150,9 @@ const SEGMENT: Record<Book["status"], (slot: number) => string> = {
  * cover's colour when there is no image or it fails to load.
  */
 function BookTop({ book, rise, delay }: { book: Book; rise: number; delay: number }) {
-  const [failed, setFailed] = useState(false);
+  const src = bookCoverUrl(book, "M");
+  // Which URL failed, not whether: a new upload gets its chance.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   return (
     <span
       className={
@@ -166,15 +168,15 @@ function BookTop({ book, rise, delay }: { book: Book; rise: number; delay: numbe
         transitionDelay: `${delay}ms`,
       }}
     >
-      {book.cover_id != null && !failed && (
+      {src != null && src !== failedSrc && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={coverUrl(book.cover_id, "M")}
+          src={src}
           alt=""
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
+          onError={() => setFailedSrc(src)}
           className="absolute inset-0 h-full w-full object-cover object-top"
         />
       )}

@@ -129,6 +129,34 @@ class TestDefaultLimitIsPerUser:
         assert "error" in response.get_json()
 
 
+class TestBookCoversAreExempt:
+    """A shelf asks for one cover per book at once; 20/minute would blank it.
+
+    The cursor finds no user, so every request ends in a 404 — the point is
+    only that none of them is a 429.
+    """
+
+    JPEG = b"\xff\xd8\xff" + b"\x00" * 16
+
+    def test_cover_reads_and_stores_are_not_limited(self, client):
+        alice = auth("alice")
+        with patch("app.get_cursor", return_value=mock_login_cursor(None)):
+            for _ in range(25):
+                assert client.get("/books/1/cover/M", headers=alice).status_code == 404
+                assert client.get("/books/1/cover/upload", headers=alice).status_code == 404
+                assert client.put(
+                    "/books/1/cover/M?cover_id=5", headers=alice, data=self.JPEG
+                ).status_code == 404
+
+    def test_uploading_a_cover_keeps_the_default_limit(self, client):
+        alice = auth("alice")
+        with patch("app.get_cursor", return_value=mock_login_cursor(None)):
+            for _ in range(20):
+                client.put("/books/1/cover/upload", headers=alice, data=self.JPEG)
+            response = client.put("/books/1/cover/upload", headers=alice, data=self.JPEG)
+        assert response.status_code == 429
+
+
 class TestFailedLoginThrottle:
     """Guessing is throttled per account, without ever locking its owner out."""
 

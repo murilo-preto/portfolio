@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { coverUrl } from "@/lib/cover-url";
+import { bookCoverUrl, coverUrl, type CoverBook, type CoverSize } from "@/lib/cover-url";
 
 /**
  * A stable 1-8 from a name, so a drawn cover, or a series' slipcase, keeps its
@@ -19,7 +19,7 @@ function coverTitle(title: string): { main: string; series: string | null } {
   return match ? { main: match[1], series: match[2] } : { main: title, series: null };
 }
 
-type Size = "S" | "M" | "L";
+type Size = CoverSize;
 
 const FRAME: Record<Size, string> = {
   S: "w-10 aspect-[2/3] rounded shrink-0",
@@ -88,25 +88,64 @@ function DrawnCover({
 }
 
 /**
- * A book's cover: Open Library's image when there is one, a drawn cover when
- * there isn't or it fails to load.
+ * A book's cover: its uploaded image, or Open Library's, when there is one; a
+ * drawn cover when there isn't or it fails to load.
+ *
+ * Give a shelved book as `book`: its cover is stored with it in MySQL and
+ * served by app/api/books/[id]/covers. Give only `coverId` where there is no
+ * book yet (a search hit, the add form): that is passed through from Open
+ * Library, not kept.
  *
  * While the image loads, a shimmer holds its place, and the image fades in
- * over it. A failed load is retried once, after a pause. The image comes from
- * the app's cover cache (lib/cover-cache.ts), which asks Open Library with
- * `?default=false` and so answers 404 rather than a 1x1 blank for an id with
- * no image; that lands in onError too, and the size check catches the blank if
- * it comes anyway.
+ * over it. A failed load is retried once, after a pause. Open Library is asked
+ * with `?default=false`, so it answers 404 rather than a 1x1 blank for an id
+ * with no image; that lands in onError too, and the size check catches the
+ * blank if it comes anyway.
  */
 export function Cover({
-  coverId,
+  book,
+  coverId = null,
   title,
   authors = null,
   size,
 }: {
-  coverId: number | null;
+  book?: CoverBook;
+  coverId?: number | null;
   title: string;
   authors?: string | null;
+  size: Size;
+}) {
+  const url = (s: Size) =>
+    book ? bookCoverUrl(book, s) : coverId != null ? coverUrl(coverId, s) : null;
+  const src = url(size);
+  if (src == null) {
+    return <DrawnCover title={title} authors={authors} size={size} />;
+  }
+  // Keyed on the URL: a new cover (an upload, say) starts over from loading,
+  // rather than inheriting the old one's failure and staying drawn.
+  return (
+    <CoverImage
+      key={src}
+      src={src}
+      preview={size === "L" ? url("M") : null}
+      title={title}
+      authors={authors}
+      size={size}
+    />
+  );
+}
+
+function CoverImage({
+  src,
+  preview,
+  title,
+  authors,
+  size,
+}: {
+  src: string;
+  preview: string | null;
+  title: string;
+  authors: string | null;
   size: Size;
 }) {
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
@@ -114,7 +153,7 @@ export function Cover({
   // its cover for the rest of the visit.
   const [attempt, setAttempt] = useState(0);
 
-  if (coverId == null || state === "failed") {
+  if (state === "failed") {
     return <DrawnCover title={title} authors={authors} size={size} />;
   }
 
@@ -124,13 +163,13 @@ export function Cover({
 
   return (
     <div className={`${FRAME[size]} relative overflow-hidden bg-surface-hover`}>
-      {size === "L" && (
+      {preview && (
         // The large cover opens from the shelf, where the medium image is
         // already cached: show it at once and sharpen into the large one, so
         // what grows out of the shelf is the cover, not a grey box.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={coverUrl(coverId, "M")}
+          src={preview}
           alt=""
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
@@ -142,14 +181,14 @@ export function Cover({
           <div className="absolute inset-y-0 -left-full w-full bg-gradient-to-r from-transparent via-white/20 to-transparent motion-safe:animate-[cover-shimmer_1.4s_ease-in-out_infinite]" />
         </div>
       )}
-      {/* A plain <img>: the cover cache already serves these at their final
+      {/* A plain <img>: the cover routes already serve these at their final
           size, so next/image's optimizer would only resize them again. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         key={attempt}
         // The retry's query string only gets past the browser's cached
-        // failure; the cover cache ignores it.
-        src={`${coverUrl(coverId, size)}${attempt ? "?retry=1" : ""}`}
+        // failure; the cover routes ignore it.
+        src={`${src}${attempt ? "?retry=1" : ""}`}
         alt=""
         loading={size === "L" ? "eager" : "lazy"}
         decoding="async"

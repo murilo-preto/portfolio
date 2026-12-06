@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **866 Python tests and 124
+integration, e2e — against the full stack. Expect **901 Python tests and 140
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -164,7 +164,7 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   seeds; a test asserts it, because the baseline is frozen and cannot follow
 - `flask-server/book_lookup.py` — the bookshelf's book search and cover
   lookup, and all of Flask's **outbound calls to third parties** (the other is
-  the Next.js cover cache, `lib/cover-cache.ts`). It asks
+  the Next.js cover fetch, `lib/open-library-cover.ts`). It asks
   `openlibrary.py` first, then `googlebooks.py` (only when
   `GOOGLE_BOOKS_API_KEY` is set: Google's keyless quota is zero), and when
   nothing matches as typed, close matches: Open Library with wildcard prefixes
@@ -186,16 +186,23 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 - `flask-server/query_params.py` — shared parsing/SQL for `?from=&to=&category=&q=&sort=&direction=&limit=&offset=`
 - `next-version/lib/types.ts` — TypeScript interfaces shared across the frontend (`User`, `TimeEntry`, `FinanceEntry`, `Category`, etc.)
 - `next-version/lib/constants.ts` — API endpoint constants
-- `next-version/lib/flask-client.ts` — `fetchWithTokenRefresh` utility used by all authenticated API routes
+- `next-version/lib/flask-client.ts` — `fetchWithTokenRefresh` utility used by all authenticated API routes; `fetchFlaskRaw` + `withRefreshedToken` for routes whose answer is not JSON (cover images)
 - `next-version/lib/proxy-headers.ts` — relays the caller's address to Flask under the shared secret
-- `next-version/lib/cover-cache.ts` — the disk cache behind
-  `/api/books/covers/<id>-<size>.jpg`, the one Next.js route that is not a
-  thin proxy, and the one outbound call not made by Flask. Each cover is fetched
-  from covers.openlibrary.org once into the `cover_cache` volume, capped at
-  `COVER_CACHE_MAX_MB` (least recently served go first); Open Library's 404 is
-  remembered for a day. It is in Next.js because a big shelf's first load asks
-  for dozens of images at once, which would tie up gunicorn's eight slots. The
-  route checks only that an `access_token` cookie exists, as `proxy.ts` does
+- `next-version/lib/open-library-cover.ts` — fetches cover images from
+  covers.openlibrary.org, the one outbound call not made by Flask, for the
+  cover routes, which are the Next.js routes that are not thin proxies. Cover
+  images are **stored in MySQL** (`book_covers`, migration 015: one row per
+  book and size, cascading from `books`; size `U` is the user's upload).
+  `/api/books/<id>/covers/<coverId>-<size>.jpg` asks Flask for the stored
+  image and, on a 404, fetches it from Open Library and `PUT`s it to Flask to
+  keep, so Open Library is asked once per book and size.
+  `/api/books/<id>/covers/upload-<n>.jpg` serves an upload, versioned by
+  `books.cover_upload` so each URL stays immutable. `/api/books/covers/<id>-<size>.jpg`
+  passes a search hit's cover through, unstored. The fetch is in Next.js because
+  a big shelf's first load asks for dozens of images at once, which would tie
+  up gunicorn's eight slots; Flask's cover reads and stores are single-row and
+  exempt from the rate limit for the same reason. The passthrough route checks
+  only that an `access_token` cookie exists, as `proxy.ts` does
 - `mysql/schema.sql` — 10 tables; forward-only migrations live in `flask-server/migrations/`
 
 ### Frontend structure
@@ -207,10 +214,14 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   - `user/timer/` — stopwatch (start/stop time tracking, manual entry)
   - `user/pomodoro/` — Pomodoro focus timer
   - `user/csv/` — CSV batch import
-  - `user/books/` — bookshelf (read / reading / want to read). Metadata only,
-    never the books. Covers load from `/api/books/covers/<id>-<S|M|L>.jpg`
-    (build the URL with `lib/cover-url.ts`), never from covers.openlibrary.org
-    directly; search goes through Flask. The shelf's parts are in
+  - `user/books/` — bookshelf (read / reading / want to read). Metadata and
+    cover images, never the books. A shelved book's cover loads from
+    `/api/books/<id>/covers/…` (`bookCoverUrl` in `lib/cover-url.ts`; pass the
+    book to `Cover`), a search hit's from `/api/books/covers/<id>-<S|M|L>.jpg`
+    (`coverUrl`), never from covers.openlibrary.org directly; search goes
+    through Flask. A user's own cover is resized and re-encoded to JPEG in the
+    browser (`lib/resize-cover.ts`) before upload, so Flask needs no imaging
+    library. The shelf's parts are in
     `components/books/`: series come from titles (`series.ts`, pure and
     unit-tested), the filter, sort, year grouping and stats are in `shelf.ts`
     (likewise). On the shelf a series is a box set two columns wide

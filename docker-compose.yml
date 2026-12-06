@@ -64,12 +64,6 @@ services:
       # Read at request time by the API route proxies, which relay the caller's
       # address to Flask under this secret. See lib/proxy-headers.ts.
       INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET:-}
-      # Book covers fetched from Open Library, kept across rebuilds. See
-      # lib/cover-cache.ts.
-      COVER_CACHE_DIR: /app/cover-cache
-      COVER_CACHE_MAX_MB: ${COVER_CACHE_MAX_MB:-200}
-    volumes:
-      - cover_cache:/app/cover-cache
     depends_on:
       - flask
     healthcheck:
@@ -88,4 +82,3 @@ networks:
 
 volumes:
   mysql_data:
-  cover_cache:

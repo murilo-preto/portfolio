@@ -1,6 +1,6 @@
 """The bookshelf: books a user has read, is reading or wants to read.
 
-Metadata only, never the books themselves. A book usually starts as a search
+Metadata and cover images, never the books themselves. A book usually starts as a search
 hit (GET /books/search, through book_lookup.py: Open Library first, then other
 providers and close matches), which the page pre-fills into the form; every
 field stays editable, and a book can be typed in by hand with no Open Library
@@ -9,6 +9,11 @@ key at all.
 Every value is checked here before the database sees it, so bad input gets a
 400 that says what is wrong rather than a 500 from a constraint. The rules about
 which dates a status allows live only here (migration 014 checks the ordering).
+
+Cover images live in book_covers (migration 015), one row per book and size.
+Open Library's are fetched by the Next.js cover route, which holds the network
+wait, and handed here to keep; a user's own upload arrives already resized to
+a JPEG by the page. Either way Flask only stores and serves bytes.
 
 Route modules reach shared state through `import app`; see routes/auth.py.
 """
@@ -20,7 +25,7 @@ import time
 from datetime import date
 
 import mysql.connector
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from mysql.connector import Error, errorcode
 
@@ -57,11 +62,20 @@ MAX_IMPORT_ROWS = 5000
 COVER_BATCH = 5
 COVER_BUDGET_SECONDS = 10
 
+# Open Library's large covers run to a few hundred KB; the Next.js route
+# refuses anything over 5 MB before it gets here. An upload is resized in the
+# browser to ~100 KB, so 2 MB leaves room without inviting raw camera photos.
+MAX_COVER_BYTES = 5 * 1024 * 1024
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+COVER_SIZES = ("S", "M", "L")
+UPLOAD_SIZE = "U"
+_JPEG_MAGIC = b"\xff\xd8\xff"
+
 _WORK_KEY = re.compile(r"^OL\d{1,29}W$")
 
 _COLUMNS = """
     id, title, authors, published_year, isbn, pages, ol_work_key, cover_id,
-    cover_checked, status, started_on, finished_on, created_at
+    cover_checked, cover_upload, status, started_on, finished_on, created_at
 """
 
 # Reading first, then what is done (newest finish first), then the wish list.
@@ -83,6 +97,7 @@ def _book_json(row):
         "ol_work_key": row["ol_work_key"],
         "cover_id": row["cover_id"],
         "cover_checked": bool(row["cover_checked"]),
+        "cover_upload": row["cover_upload"],
         "status": row["status"],
         "started_on": row["started_on"].isoformat() if row["started_on"] else None,
         "finished_on": row["finished_on"].isoformat() if row["finished_on"] else None,
@@ -371,6 +386,14 @@ def update_book(book_id):
                 f"UPDATE books SET {assignments} WHERE id = %s AND user_id = %s",
                 (*fields.values(), book_id, user_id),
             )
+            if "cover_id" in fields and fields["cover_id"] != before["cover_id"]:
+                # The stored images are of the old cover. The serving query
+                # would stop matching them anyway; this frees the space. An
+                # uploaded cover is the user's own and stays.
+                cursor.execute(
+                    "DELETE FROM book_covers WHERE book_id = %s AND size <> %s",
+                    (book_id, UPLOAD_SIZE),
+                )
             book = _load(cursor, book_id, user_id)
     except mysql.connector.IntegrityError as e:
         if e.errno == errorcode.ER_DUP_ENTRY:
@@ -631,3 +654,227 @@ def fill_covers():
         "found": sum(1 for _, cover_id, _ in looked_up if cover_id),
         "remaining": remaining,
     }), 200
+
+
+# ─── Cover images ─────────────────────────────────────────────────────────────
+
+
+def _jpeg_body(limit):
+    """The request body if it is a JPEG of at most `limit` bytes, else None."""
+    if request.content_length is not None and request.content_length > limit:
+        return None
+    body = request.get_data(cache=False)
+    if not body or len(body) > limit or not body.startswith(_JPEG_MAGIC):
+        return None
+    return body
+
+
+def _serve_cover(book_id, stored, match):
+    """The stored image of `book_id` at `stored` size, if `match` holds."""
+    try:
+        with app.get_cursor(dictionary=True) as cursor:
+            user_id = resolve_user_id(cursor, get_jwt_identity())
+            if user_id is None:
+                return jsonify({"error": "User not found"}), 404
+            cursor.execute(
+                f"""
+                SELECT bc.image FROM book_covers bc
+                JOIN books b ON b.id = bc.book_id AND {match}
+                WHERE bc.book_id = %s AND bc.size = %s AND b.user_id = %s
+                """,
+                (book_id, stored, user_id),
+            )
+            row = cursor.fetchone()
+    except Error as e:
+        logger.error(f"Database error: {e}")
+        return jsonify({"error": "Could not load cover"}), 500
+
+    if not row:
+        return jsonify({"error": "Cover not stored"}), 404
+    # private: the image belongs to one user's shelf. The Next.js route sets
+    # the long-lived caching, on a URL that changes with the cover.
+    return Response(
+        bytes(row["image"]),
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "private, no-cache"},
+    )
+
+
+# The cover reads are exempt from the default limits, as list_categories in
+# routes/categories.py is: a shelf shows one cover per book and asks for them
+# all at once on first load, and each is a single primary-key read of the
+# caller's own row. store_cover is the Next.js route keeping what it just
+# fetched for such a read, so it arrives in the same numbers.
+@books_bp.route("/books/<int:book_id>/cover/<size>", methods=["GET"])
+@app.limiter.exempt
+@jwt_required()
+def get_cover(book_id, size):
+    """
+    One of a book's stored Open Library cover images, size S, M or L.
+
+    Returns:
+        200: The JPEG
+        404: Not stored, not of the book's current cover, or not the caller's
+        500: Server error
+    """
+    if size not in COVER_SIZES:
+        return jsonify({"error": "No such cover size"}), 404
+    return _serve_cover(book_id, size, "bc.cover_id = b.cover_id")
+
+
+@books_bp.route("/books/<int:book_id>/cover/<size>", methods=["PUT"])
+@app.limiter.exempt
+@jwt_required()
+def store_cover(book_id, size):
+    """
+    Keep an Open Library cover image for a book. Called by the Next.js cover
+    route after fetching it, never by the page.
+
+    Query: cover_id, the Open Library cover the image is of. It must be the
+    book's current one, so an image fetched for a cover just replaced is
+    refused rather than stored under the new one.
+
+    Body: the JPEG, raw (not JSON), at most 5 MB.
+
+    Returns:
+        204: Stored (or replaced)
+        400: Bad size, cover_id or image
+        404: User or book not found (another user's included)
+        409: cover_id is not the book's cover
+        500: Server error
+    """
+    if size not in COVER_SIZES:
+        return jsonify({"error": "size must be S, M or L"}), 400
+    cover_id = request.args.get("cover_id", type=int)
+    if cover_id is None or not 1 <= cover_id <= MAX_COVER_ID:
+        return jsonify({"error": "cover_id must be a cover id"}), 400
+    image = _jpeg_body(MAX_COVER_BYTES)
+    if image is None:
+        return jsonify({"error": "Expected a JPEG of at most 5 MB"}), 400
+
+    try:
+        with app.get_cursor(dictionary=True) as cursor:
+            user_id = resolve_user_id(cursor, get_jwt_identity())
+            if user_id is None:
+                return jsonify({"error": "User not found"}), 404
+            cursor.execute(
+                "SELECT cover_id FROM books WHERE id = %s AND user_id = %s",
+                (book_id, user_id),
+            )
+            book = cursor.fetchone()
+            if not book:
+                return jsonify({"error": "Book not found"}), 404
+            if book["cover_id"] != cover_id:
+                return jsonify({"error": "That is not the book's cover"}), 409
+            cursor.execute(
+                """
+                INSERT INTO book_covers (book_id, size, cover_id, image)
+                VALUES (%s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE cover_id = VALUES(cover_id),
+                                        image = VALUES(image)
+                """,
+                (book_id, size, cover_id, image),
+            )
+    except Error as e:
+        logger.error(f"Database error: {e}")
+        return jsonify({"error": "Could not store cover"}), 500
+
+    return "", 204
+
+
+# The upload routes are their own static rules, so Werkzeug never weighs
+# "upload" against the <size> converter above.
+@books_bp.route("/books/<int:book_id>/cover/upload", methods=["GET"])
+@app.limiter.exempt
+@jwt_required()
+def get_uploaded_cover(book_id):
+    """
+    A book's uploaded cover.
+
+    Returns:
+        200: The JPEG
+        404: None uploaded, or not the caller's book
+        500: Server error
+    """
+    return _serve_cover(book_id, UPLOAD_SIZE, "b.cover_upload IS NOT NULL")
+
+
+@books_bp.route("/books/<int:book_id>/cover/upload", methods=["PUT"])
+@jwt_required()
+def upload_cover(book_id):
+    """
+    Give a book a cover of the user's own, shown instead of Open Library's.
+
+    Body: the JPEG, raw (not JSON), at most 2 MB. The page resizes and
+    re-encodes the chosen file before sending it, which also drops its EXIF.
+
+    Returns:
+        200: Stored, with the book (its cover_upload bumped)
+        400: Not a JPEG, or too large
+        404: User or book not found (another user's included)
+        500: Server error
+    """
+    image = _jpeg_body(MAX_UPLOAD_BYTES)
+    if image is None:
+        return jsonify({"error": "Expected a JPEG of at most 2 MB"}), 400
+
+    try:
+        with app.get_cursor(dictionary=True) as cursor:
+            user_id = resolve_user_id(cursor, get_jwt_identity())
+            if user_id is None:
+                return jsonify({"error": "User not found"}), 404
+            cursor.execute(
+                "UPDATE books SET cover_upload = COALESCE(cover_upload, 0) + 1 "
+                "WHERE id = %s AND user_id = %s",
+                (book_id, user_id),
+            )
+            if cursor.rowcount == 0:
+                return jsonify({"error": "Book not found"}), 404
+            cursor.execute(
+                """
+                INSERT INTO book_covers (book_id, size, cover_id, image)
+                VALUES (%s, %s, NULL, %s)
+                ON DUPLICATE KEY UPDATE image = VALUES(image)
+                """,
+                (book_id, UPLOAD_SIZE, image),
+            )
+            book = _load(cursor, book_id, user_id)
+    except Error as e:
+        logger.error(f"Database error: {e}")
+        return jsonify({"error": "Could not store cover"}), 500
+
+    return jsonify({"message": "Cover uploaded", "book": _book_json(book)}), 200
+
+
+@books_bp.route("/books/<int:book_id>/cover/upload", methods=["DELETE"])
+@jwt_required()
+def remove_uploaded_cover(book_id):
+    """
+    Drop a book's uploaded cover; it goes back to Open Library's, or a drawn one.
+
+    Returns:
+        200: Removed (or there was none), with the book
+        404: User or book not found (another user's included)
+        500: Server error
+    """
+    try:
+        with app.get_cursor(dictionary=True) as cursor:
+            user_id = resolve_user_id(cursor, get_jwt_identity())
+            if user_id is None:
+                return jsonify({"error": "User not found"}), 404
+            cursor.execute(
+                "UPDATE books SET cover_upload = NULL WHERE id = %s AND user_id = %s",
+                (book_id, user_id),
+            )
+            book = _load(cursor, book_id, user_id)
+            if not book:
+                return jsonify({"error": "Book not found"}), 404
+            cursor.execute(
+                "DELETE FROM book_covers WHERE book_id = %s AND size = %s",
+                (book_id, UPLOAD_SIZE),
+            )
+    except Error as e:
+        logger.error(f"Database error: {e}")
+        return jsonify({"error": "Could not remove cover"}), 500
+
+    return jsonify({"message": "Uploaded cover removed", "book": _book_json(book)}), 200

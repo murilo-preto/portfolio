@@ -54,12 +54,15 @@ import type {
   CoverFillResult,
 } from "@/lib/types";
 import { warmFetch } from "@/lib/prefetch";
+import { CoverImageError, resizeCover } from "@/lib/resize-cover";
 
-// The bookshelf keeps metadata only: title, authors, dates, and an Open Library
-// cover id. Search goes through Flask (/api/books/search), which falls back from
-// Open Library to other providers, so the browser never calls any of them for
-// it. Covers too: they load from the app's own cache (/api/books/covers), which
-// fetches each one from covers.openlibrary.org once.
+// The bookshelf keeps metadata and cover images: title, authors, dates, an Open
+// Library cover id, and the images themselves, in MySQL. Search goes through
+// Flask (/api/books/search), which falls back from Open Library to other
+// providers, so the browser never calls any of them for it. Covers too: they
+// load from the app's own routes (/api/books/<id>/covers), which fetch each
+// one from covers.openlibrary.org once and keep it with the book. A user may
+// upload a cover of their own from the book's panel.
 
 /** A section longer than this many items shows only this many until expanded. */
 const COLLAPSED_ITEMS = 18;
@@ -644,6 +647,55 @@ export default function BooksPage() {
     setBusyId(null);
   }
 
+  /** Puts the book Flask sent back in place of the one on the shelf. */
+  function replaceBook(updated: Book) {
+    setBooks((all) => all.map((b) => (b.id === updated.id ? updated : b)));
+  }
+
+  /**
+   * Resizes the chosen image in the browser (lib/resize-cover.ts), then sends
+   * it. The returned book carries the new upload version, so its cover URL
+   * changes and every view of it shows the new image.
+   */
+  async function handleUploadCover(book: Book, file: File) {
+    setBusyId(book.id);
+    try {
+      const jpeg = await resizeCover(file);
+      const res = await fetch(`/api/books/${book.id}/cover`, {
+        method: "PUT",
+        headers: { "Content-Type": "image/jpeg" },
+        body: jpeg,
+      });
+      if (!res.ok) {
+        report("error", await readError(res, "Failed to upload cover"));
+        return;
+      }
+      replaceBook((await res.json()).book);
+      report("success", `New cover for “${book.title}”.`);
+    } catch (err) {
+      report("error", err instanceof CoverImageError ? err.message : "Failed to upload cover");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRemoveUpload(book: Book) {
+    setBusyId(book.id);
+    try {
+      const res = await fetch(`/api/books/${book.id}/cover`, { method: "DELETE" });
+      if (!res.ok) {
+        report("error", await readError(res, "Failed to remove cover"));
+        return;
+      }
+      replaceBook((await res.json()).book);
+      report("success", `Removed the uploaded cover of “${book.title}”.`);
+    } catch {
+      report("error", "Failed to remove cover");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function openBook(id: number, list: number[]) {
     setDetail({ id, editing: false, list });
   }
@@ -946,6 +998,8 @@ export default function BooksPage() {
                 onSave={(form) => handleSave(detailBook, form)}
                 onStatus={(next) => void handleStatus(detailBook, next)}
                 onDelete={() => setDeleting(detailBook)}
+                onUploadCover={(file) => void handleUploadCover(detailBook, file)}
+                onRemoveUpload={() => void handleRemoveUpload(detailBook)}
               />
             </Sheet>
           )}

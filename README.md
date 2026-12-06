@@ -141,10 +141,19 @@ categories are invisible to another.
 | GET    | `/books/search?q=`   | JWT  | Look a book up: Open Library, then Google Books and Inventaire, then close matches for a typo (Flask calls them; nothing stored) |
 | POST   | `/books/import/goodreads` | JWT | Shelve a Goodreads library export (`{csv}`); skips books already shelved |
 | POST   | `/books/covers/fill` | JWT  | Look up covers for the next 5 books without one; call until `remaining` is 0 |
+| GET    | `/books/<id>/cover/<S\|M\|L>` | JWT | A stored Open Library cover image of the book (JPEG); 404 if not stored. Not rate-limited |
+| PUT    | `/books/<id>/cover/<S\|M\|L>?cover_id=` | JWT | Store one (raw JPEG body, ≤ 5 MB); 409 if `cover_id` is not the book's. Not rate-limited; called by Next.js |
+| GET    | `/books/<id>/cover/upload` | JWT | The book's uploaded cover (JPEG); 404 if none |
+| PUT    | `/books/<id>/cover/upload` | JWT | Upload a cover of your own (raw JPEG body, ≤ 2 MB); bumps the book's `cover_upload` |
+| DELETE | `/books/<id>/cover/upload` | JWT | Drop the uploaded cover, back to Open Library's |
 
-Cover images are served by Next.js, not Flask: `GET /api/books/covers/<id>-<S|M|L>.jpg`
-fetches each from Open Library once and keeps it in the `cover_cache` volume
-(`COVER_CACHE_MAX_MB`, default 200).
+Cover images are kept in MySQL (`book_covers`, one row per book and size) and
+reach the browser through Next.js. `GET /api/books/<id>/covers/<coverId>-<S|M|L>.jpg`
+serves a stored cover, or fetches it from Open Library once and stores it;
+`GET /api/books/<id>/covers/upload-<n>.jpg` serves an upload, which the page
+resizes to a JPEG before sending through `PUT /api/books/<id>/cover`. A search
+hit's cover, with no book yet, is passed through by
+`GET /api/books/covers/<id>-<S|M|L>.jpg` and not kept.
 
 ### List query parameters
 

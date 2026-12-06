@@ -1045,3 +1045,235 @@ class TestCoverFill:
         )):
             assert self._fill(client, alice).get_json()["checked"] == 1
         assert _listing(client, alice)[0]["cover_checked"] is True
+
+
+# ─── Stored covers ────────────────────────────────────────────────────────────
+
+
+def _jpeg(fill=b"\x01", size=64):
+    """Enough of a JPEG for Flask's check: its magic, then anything."""
+    return b"\xff\xd8\xff" + fill * size
+
+
+def _store(client, user, book, size="M", image=None, cover_id=None):
+    return client.put(
+        f"/books/{book['id']}/cover/{size}",
+        query_string={"cover_id": cover_id if cover_id is not None else book["cover_id"]},
+        headers={**user[1], "Content-Type": "image/jpeg"},
+        data=image if image is not None else _jpeg(),
+    )
+
+
+def _upload(client, user, book, image=None):
+    return client.put(
+        f"/books/{book['id']}/cover/upload",
+        headers={**user[1], "Content-Type": "image/jpeg"},
+        data=image if image is not None else _jpeg(),
+    )
+
+
+def _cover_rows(book_id):
+    with get_cursor() as cursor:
+        cursor.execute(
+            "SELECT size, cover_id FROM book_covers WHERE book_id = %s ORDER BY size",
+            (book_id,),
+        )
+        return [(r["size"], r["cover_id"]) for r in cursor.fetchall()]
+
+
+class TestCovers:
+    """Open Library's images, kept by the Next.js cover route through Flask."""
+
+    def test_a_stored_cover_is_served_back(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+
+        assert _store(client, alice, book, "L", _jpeg(b"\x07")).status_code == 204
+        response = client.get(f"/books/{book['id']}/cover/L", headers=alice[1])
+        assert response.status_code == 200
+        assert response.mimetype == "image/jpeg"
+        assert response.data == _jpeg(b"\x07")
+
+    def test_each_size_is_its_own_image(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "S", _jpeg(b"\x01"))
+        _store(client, alice, book, "M", _jpeg(b"\x02"))
+
+        assert client.get(f"/books/{book['id']}/cover/S", headers=alice[1]).data == _jpeg(b"\x01")
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).data == _jpeg(b"\x02")
+        assert client.get(f"/books/{book['id']}/cover/L", headers=alice[1]).status_code == 404
+
+    def test_storing_again_replaces_the_image(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M", _jpeg(b"\x01"))
+        assert _store(client, alice, book, "M", _jpeg(b"\x02")).status_code == 204
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).data == _jpeg(b"\x02")
+
+    def test_nothing_stored_is_a_404(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).status_code == 404
+
+    @pytest.mark.parametrize("size", ["X", "U", "m"])
+    def test_an_unknown_size_is_refused(self, client, alice, size):
+        book = _book(client, alice, **EARTHSEA)
+        assert client.get(f"/books/{book['id']}/cover/{size}", headers=alice[1]).status_code == 404
+        assert _store(client, alice, book, size).status_code == 400
+
+    @pytest.mark.parametrize("image", [
+        b"",
+        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,
+        b"<html>not an image</html>",
+        b"\xff\xd8\xff" + b"\x00" * (5 * 1024 * 1024),
+    ], ids=["empty", "png", "html", "over 5 MB"])
+    def test_what_is_not_a_jpeg_within_5_mb_is_refused(self, client, alice, image):
+        book = _book(client, alice, **EARTHSEA)
+        assert _store(client, alice, book, "M", image).status_code == 400
+        assert _cover_rows(book["id"]) == []
+
+    @pytest.mark.parametrize("cover_id", ["", "abc", "0", "4294967296"])
+    def test_a_bad_cover_id_is_refused(self, client, alice, cover_id):
+        book = _book(client, alice, **EARTHSEA)
+        response = client.put(
+            f"/books/{book['id']}/cover/M?cover_id={cover_id}",
+            headers={**alice[1], "Content-Type": "image/jpeg"},
+            data=_jpeg(),
+        )
+        assert response.status_code == 400
+
+    def test_an_image_of_another_cover_is_refused(self, client, alice):
+        """A fetch for a cover the book has since dropped must not land on it."""
+        book = _book(client, alice, **EARTHSEA)
+        assert _store(client, alice, book, "M", cover_id=111).status_code == 409
+        assert _cover_rows(book["id"]) == []
+
+    def test_a_book_without_a_cover_id_keeps_nothing(self, client, alice):
+        book = _book(client, alice, title="Typed in")
+        assert _store(client, alice, book, "M", cover_id=8236472).status_code == 409
+
+    def test_changing_the_cover_drops_the_old_images(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "S")
+        _store(client, alice, book, "M")
+
+        client.patch(f"/books/{book['id']}", headers=alice[1], json={"cover_id": 999})
+        assert _cover_rows(book["id"]) == []
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).status_code == 404
+
+    def test_editing_anything_else_keeps_them(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+
+        # The edit form sends every field back, the unchanged cover id included.
+        client.patch(
+            f"/books/{book['id']}", headers=alice[1],
+            json={"title": "Earthsea", "cover_id": EARTHSEA["cover_id"]},
+        )
+        assert _cover_rows(book["id"]) == [("M", EARTHSEA["cover_id"])]
+
+    def test_another_users_book_is_a_404_both_ways(self, client, alice, bob):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+
+        assert client.get(f"/books/{book['id']}/cover/M", headers=bob[1]).status_code == 404
+        assert _store(client, bob, book, "M", _jpeg(b"\x09")).status_code == 404
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).data == _jpeg()
+
+    def test_two_users_with_the_same_book_each_keep_their_own(self, client, alice, bob):
+        mine = _book(client, alice, **EARTHSEA)
+        theirs = _book(client, bob, **EARTHSEA)
+        _store(client, alice, mine, "M", _jpeg(b"\x01"))
+
+        assert client.get(f"/books/{theirs['id']}/cover/M", headers=bob[1]).status_code == 404
+        _store(client, bob, theirs, "M", _jpeg(b"\x02"))
+        assert client.get(f"/books/{mine['id']}/cover/M", headers=alice[1]).data == _jpeg(b"\x01")
+
+    def test_deleting_the_book_deletes_its_images(self, client, alice):
+        """migration 015's cascade."""
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+        _upload(client, alice, book)
+        assert len(_cover_rows(book["id"])) == 2
+
+        assert client.delete(f"/books/{book['id']}", headers=alice[1]).status_code == 200
+        assert _cover_rows(book["id"]) == []
+
+    def test_a_cover_needs_a_token(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        assert client.get(f"/books/{book['id']}/cover/M").status_code == 401
+        assert client.get(f"/books/{book['id']}/cover/upload").status_code == 401
+
+
+class TestUploadedCovers:
+    """A cover of the user's own, shown instead of Open Library's."""
+
+    def test_a_book_starts_with_none(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        assert book["cover_upload"] is None
+        assert client.get(f"/books/{book['id']}/cover/upload", headers=alice[1]).status_code == 404
+
+    def test_each_upload_is_a_new_version_and_is_served_back(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+
+        first = _upload(client, alice, book, _jpeg(b"\x01"))
+        assert first.status_code == 200
+        assert first.get_json()["book"]["cover_upload"] == 1
+
+        second = _upload(client, alice, book, _jpeg(b"\x02"))
+        assert second.get_json()["book"]["cover_upload"] == 2
+        assert _listing(client, alice)[0]["cover_upload"] == 2
+
+        response = client.get(f"/books/{book['id']}/cover/upload", headers=alice[1])
+        assert response.status_code == 200
+        assert response.mimetype == "image/jpeg"
+        assert response.data == _jpeg(b"\x02")
+
+    def test_a_book_typed_in_by_hand_can_have_one(self, client, alice):
+        book = _book(client, alice, title="Typed in")
+        assert _upload(client, alice, book).status_code == 200
+        assert _cover_rows(book["id"]) == [("U", None)]
+
+    def test_removing_it_goes_back_to_none(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _upload(client, alice, book)
+
+        response = client.delete(f"/books/{book['id']}/cover/upload", headers=alice[1])
+        assert response.status_code == 200
+        assert response.get_json()["book"]["cover_upload"] is None
+        assert _cover_rows(book["id"]) == []
+        assert client.get(f"/books/{book['id']}/cover/upload", headers=alice[1]).status_code == 404
+
+    def test_removing_keeps_open_librarys_images(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+        _upload(client, alice, book)
+
+        client.delete(f"/books/{book['id']}/cover/upload", headers=alice[1])
+        assert _cover_rows(book["id"]) == [("M", EARTHSEA["cover_id"])]
+
+    def test_changing_the_open_library_cover_keeps_the_upload(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _upload(client, alice, book)
+
+        client.patch(f"/books/{book['id']}", headers=alice[1], json={"cover_id": 999})
+        assert client.get(f"/books/{book['id']}/cover/upload", headers=alice[1]).status_code == 200
+
+    @pytest.mark.parametrize("image", [
+        b"",
+        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,
+        b"\xff\xd8\xff" + b"\x00" * (2 * 1024 * 1024),
+    ], ids=["empty", "png", "over 2 MB"])
+    def test_what_is_not_a_jpeg_within_2_mb_is_refused(self, client, alice, image):
+        book = _book(client, alice, **EARTHSEA)
+        assert _upload(client, alice, book, image).status_code == 400
+        assert _listing(client, alice)[0]["cover_upload"] is None
+
+    def test_another_users_book_is_a_404(self, client, alice, bob):
+        book = _book(client, alice, **EARTHSEA)
+        _upload(client, alice, book, _jpeg(b"\x01"))
+
+        assert _upload(client, bob, book, _jpeg(b"\x09")).status_code == 404
+        assert client.get(f"/books/{book['id']}/cover/upload", headers=bob[1]).status_code == 404
+        assert client.delete(f"/books/{book['id']}/cover/upload", headers=bob[1]).status_code == 404
+        assert client.get(
+            f"/books/{book['id']}/cover/upload", headers=alice[1]
+        ).data == _jpeg(b"\x01")
+        assert _listing(client, alice)[0]["cover_upload"] == 1

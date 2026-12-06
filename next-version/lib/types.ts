@@ -146,7 +146,7 @@ export interface ErrorResponse {
 /** Where a book sits on the shelf. */
 export type BookStatus = "want" | "reading" | "read";
 
-/** A book on the user's shelf: metadata only, never the book itself. */
+/** A book on the user's shelf: its metadata, never the book itself. */
 export interface Book {
   id: number;
   title: string;
@@ -156,8 +156,10 @@ export interface Book {
   pages: number | null;
   /** Open Library work key ("OL45804W"); null for books typed in by hand. */
   ol_work_key: string | null;
-  /** Open Library cover id; the image URL is built from it on the page. */
+  /** Open Library cover id; the image is stored with the book once fetched. */
   cover_id: number | null;
+  /** Version of the user's own cover, bumped by each upload; null for none. */
+  cover_upload: number | null;
   /** A cover lookup already ran for this book (found or not). */
   cover_checked: boolean;
   status: BookStatus;
@@ -172,7 +174,7 @@ export interface Book {
  */
 export type BookSearchResult = Omit<
   Book,
-  "id" | "cover_checked" | "status" | "started_on" | "finished_on"
+  "id" | "cover_checked" | "cover_upload" | "status" | "started_on" | "finished_on"
 >;
 
 /** What GET /api/books/search answers. */

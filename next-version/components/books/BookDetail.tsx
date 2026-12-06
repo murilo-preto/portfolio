@@ -2,7 +2,18 @@
 
 import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { BookOpen, Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  ImageOff,
+  ImageUp,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import { ACCEPTED_COVER_TYPES } from "@/lib/resize-cover";
 import type { Book, BookStatus } from "@/lib/types";
 import { coverLayoutId } from "./BookCard";
 import { BookForm } from "./BookForm";
@@ -93,6 +104,8 @@ export function BookDetail({
   onSave,
   onStatus,
   onDelete,
+  onUploadCover,
+  onRemoveUpload,
 }: {
   book: Book;
   editing: boolean;
@@ -106,7 +119,11 @@ export function BookDetail({
   onSave: (form: FormValues) => Promise<boolean>;
   onStatus: (status: BookStatus) => void;
   onDelete: () => void;
+  /** A cover image the user chose, not yet resized. */
+  onUploadCover: (file: File) => void;
+  onRemoveUpload: () => void;
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const series = seriesOf(book.title);
   const title = series?.bookTitle ?? book.title;
   const quick = QUICK_ACTION[book.status];
@@ -163,7 +180,7 @@ export function BookDetail({
         layoutId={coverLayoutId(book.id)}
         className="w-40 sm:w-full mx-auto rounded-lg shadow-[0_18px_40px_-12px_rgb(0_0_0/0.5)] overflow-hidden"
       >
-        <Cover coverId={book.cover_id} title={book.title} authors={book.authors} size="L" />
+        <Cover book={book} title={book.title} authors={book.authors} size="L" />
       </motion.div>
 
       <motion.div
@@ -227,12 +244,45 @@ export function BookDetail({
             </dl>
 
             <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-subtle">
-              <div className="flex gap-2 pt-3">
+              <div className="flex flex-wrap gap-2 pt-3">
                 <button onClick={onEdit} disabled={busy} className={GHOST_BUTTON_CLASS}>
                   <span className="inline-flex items-center gap-1.5">
                     <Pencil size={12} /> Edit
                   </span>
                 </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept={ACCEPTED_COVER_TYPES}
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    // Cleared, so choosing the same file again still fires.
+                    e.target.value = "";
+                    if (file) onUploadCover(file);
+                  }}
+                />
+                <button
+                  onClick={() => fileRef.current?.click()}
+                  disabled={busy}
+                  className={GHOST_BUTTON_CLASS}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <ImageUp size={12} /> {book.cover_upload != null ? "Change cover" : "Upload cover"}
+                  </span>
+                </button>
+                {book.cover_upload != null && (
+                  <button
+                    onClick={onRemoveUpload}
+                    disabled={busy}
+                    title={book.cover_id != null ? "Back to Open Library's cover" : "Back to a drawn cover"}
+                    className={GHOST_BUTTON_CLASS}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <ImageOff size={12} /> Remove cover
+                    </span>
+                  </button>
+                )}
                 <button onClick={onDelete} disabled={busy} className={GHOST_BUTTON_CLASS}>
                   <span className="inline-flex items-center gap-1.5 text-danger">
                     <Trash2 size={12} /> Remove

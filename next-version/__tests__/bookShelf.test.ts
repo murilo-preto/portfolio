@@ -24,6 +24,7 @@ function book(id: number, fields: Partial<Book> = {}): Book {
     ol_work_key: null,
     cover_id: null,
     cover_checked: false,
+    cover_upload: null,
     status: "read",
     started_on: null,
     finished_on: null,
