@@ -20,7 +20,13 @@ import {
   type FormValues,
 } from "@/components/books/model";
 import { ReadingCard } from "@/components/books/ReadingCard";
-import { seriesBooks, seriesOf, shelfItems, type ShelfItem } from "@/components/books/series";
+import {
+  seriesBooks,
+  seriesIndex,
+  seriesOf,
+  shelfItems,
+  type ShelfItem,
+} from "@/components/books/series";
 import { SeriesPanel } from "@/components/books/SeriesPanel";
 import { SeriesStack } from "@/components/books/SeriesStack";
 import { Sheet } from "@/components/books/Sheet";
@@ -470,6 +476,10 @@ export default function BooksPage() {
     [sections],
   );
 
+  // Each series' books from every shelf, unfiltered: a tile's progress bar
+  // counts the whole series though the tile holds one shelf's books.
+  const allSeries = useMemo(() => seriesIndex(books), [books]);
+
   // The panel shows the whole series, from every shelf and past the filter,
   // though the tile that opened it holds only one shelf's books.
   const openSeries = useMemo(() => {
@@ -848,6 +858,7 @@ export default function BooksPage() {
                               key={`series-${item.key}`}
                               name={item.name}
                               books={item.books}
+                              series={allSeries.get(item.key) ?? item.books}
                               index={index}
                               onOpen={() => setSeriesKey(item.key)}
                             />

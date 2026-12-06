@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { coverUrl } from "@/lib/cover-url";
 
-/** A stable 1-8 from the title, so a drawn cover keeps its colour. */
-function paletteSlot(title: string): number {
+/**
+ * A stable 1-8 from a name, so a drawn cover, or a series' slipcase, keeps its
+ * colour.
+ */
+export function paletteSlot(title: string): number {
   let hash = 0;
   for (const ch of title) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
   return (Math.abs(hash) % 8) + 1;

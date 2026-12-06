@@ -3,7 +3,13 @@
  * The titles below are shapes found in a real Goodreads export.
  */
 import { describe, expect, it } from "vitest";
-import { seriesBooks, seriesOf, shelfItems } from "@/components/books/series";
+import {
+  seriesBooks,
+  seriesIndex,
+  seriesOf,
+  seriesProgress,
+  shelfItems,
+} from "@/components/books/series";
 import type { Book } from "@/lib/types";
 
 function book(id: number, title: string): Book {
@@ -89,5 +95,37 @@ describe("seriesBooks", () => {
       book(4, "Unsouled (Cradle, #1)"),
     ];
     expect(seriesBooks(books, "cradle").map((b) => b.id)).toEqual([4, 1, 3]);
+  });
+});
+
+describe("seriesIndex", () => {
+  it("gives every series what seriesBooks gives it, standalone books left out", () => {
+    const books: Book[] = [
+      { ...book(1, "Soulsmith (Cradle, #2)"), status: "reading" },
+      book(2, "The Great Gatsby"),
+      { ...book(3, "Blackflame (Cradle, #3)"), status: "want" },
+      book(4, "Unsouled (Cradle, #1)"),
+      book(5, "Elantris (Elantris, #1)"),
+    ];
+    const index = seriesIndex(books);
+    expect([...index.keys()].sort()).toEqual(["cradle", "elantris"]);
+    expect(index.get("cradle")).toEqual(seriesBooks(books, "cradle"));
+    expect(index.get("elantris")!.map((b) => b.id)).toEqual([5]);
+  });
+});
+
+describe("seriesProgress", () => {
+  it("counts read and reading books against all of the series", () => {
+    const books: Book[] = [
+      book(1, "Unsouled (Cradle, #1)"),
+      book(2, "Soulsmith (Cradle, #2)"),
+      { ...book(3, "Blackflame (Cradle, #3)"), status: "reading" },
+      { ...book(4, "Skysworn (Cradle, #4)"), status: "want" },
+    ];
+    expect(seriesProgress(books)).toEqual({ total: 4, read: 2, reading: 1 });
+  });
+
+  it("is all zeros for no books", () => {
+    expect(seriesProgress([])).toEqual({ total: 0, read: 0, reading: 0 });
   });
 });

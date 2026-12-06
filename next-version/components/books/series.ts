@@ -105,3 +105,41 @@ function bySeriesNumber(a: Book, b: Book): number {
 export function seriesBooks(books: Book[], key: string): Book[] {
   return books.filter((b) => seriesOf(b.title)?.key === key).sort(bySeriesNumber);
 }
+
+/**
+ * Every series in the library, keyed as `seriesOf` keys them, each in series
+ * order: what `seriesBooks` gives, for all of them in one pass.
+ */
+export function seriesIndex(books: Book[]): Map<string, Book[]> {
+  const index = new Map<string, Book[]>();
+  for (const book of books) {
+    const key = seriesOf(book.title)?.key;
+    if (!key) continue;
+    const group = index.get(key);
+    if (group) group.push(book);
+    else index.set(key, [book]);
+  }
+  for (const group of index.values()) group.sort(bySeriesNumber);
+  return index;
+}
+
+export interface SeriesProgress {
+  /** Books of the series in the library, on any shelf. */
+  total: number;
+  read: number;
+  reading: number;
+}
+
+/**
+ * How far through a series the reader is. Counts only the books in the
+ * library: nothing records how long the series really is.
+ */
+export function seriesProgress(books: Book[]): SeriesProgress {
+  let read = 0;
+  let reading = 0;
+  for (const book of books) {
+    if (book.status === "read") read += 1;
+    else if (book.status === "reading") reading += 1;
+  }
+  return { total: books.length, read, reading };
+}

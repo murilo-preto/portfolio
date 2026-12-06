@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **866 Python tests and 121
+integration, e2e — against the full stack. Expect **866 Python tests and 124
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
