@@ -5,6 +5,7 @@ import type { Book } from "@/lib/types";
 import { Cover } from "./Cover";
 import { formatDate } from "./model";
 import { seriesOf } from "./series";
+import { CalibreBadge } from "./ui";
 
 /** The shared-layout id that lets a cover grow from the shelf into its panel. */
 export const coverLayoutId = (bookId: number) => `book-cover-${bookId}`;
@@ -94,8 +95,10 @@ export function BookCard({
         className="block cursor-pointer outline-none"
       >
         <div className={`relative aspect-[2/3] rounded-md overflow-hidden origin-left ${COVER_LIFT}`}>
-          <motion.div layoutId={coverLayoutId(book.id)} className="w-full h-full">
+          <motion.div layoutId={coverLayoutId(book.id)} className="relative w-full h-full">
             <Cover book={book} title={book.title} authors={book.authors} size="M" />
+            {/* Inside the moving cover, so it leaves with it when the panel opens. */}
+            {book.calibre_id != null && <CalibreBadge />}
           </motion.div>
 
           {/* The spine: a soft fold along the left edge, as on a real cover. */}

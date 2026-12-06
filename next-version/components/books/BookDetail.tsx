@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
+  BookCheck,
   BookOpen,
   Check,
   ChevronLeft,
@@ -20,7 +21,7 @@ import { BookForm } from "./BookForm";
 import { Cover } from "./Cover";
 import { SECTIONS, STATUS_LABELS, formFromBook, formatDate, type FormValues } from "./model";
 import { seriesOf } from "./series";
-import { GHOST_BUTTON_CLASS } from "./ui";
+import { GHOST_BUTTON_CLASS, IN_CALIBRE } from "./ui";
 
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -212,6 +213,11 @@ export function BookDetail({
               )}
               <h2 className="text-2xl font-bold leading-tight font-serif">{title}</h2>
               {book.authors && <p className="text-secondary mt-1">{book.authors}</p>}
+              {book.calibre_id != null && (
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-default bg-surface-raised px-2.5 py-1 text-xs text-secondary">
+                  <BookCheck size={13} aria-hidden="true" /> {IN_CALIBRE}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -275,7 +281,15 @@ export function BookDetail({
                   <button
                     onClick={onRemoveUpload}
                     disabled={busy}
-                    title={book.cover_id != null ? "Back to Open Library's cover" : "Back to a drawn cover"}
+                    title={
+                      book.calibre_id != null
+                        ? "Back to your Calibre library's cover"
+                        : book.cover_id != null
+                          ? "Back to Open Library's cover"
+                          : book.google_cover_id != null
+                            ? "Back to Google Books' cover"
+                            : "Back to a drawn cover"
+                    }
                     className={GHOST_BUTTON_CLASS}
                   >
                     <span className="inline-flex items-center gap-1.5">
