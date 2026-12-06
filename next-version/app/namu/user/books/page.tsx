@@ -176,9 +176,13 @@ function AddBook({
 
       {results && results.length > 0 && answer?.source && (
         <p className="text-xs text-muted">
-          {answer.close_matches
-            ? `No exact match. Closest on ${answer.source}:`
-            : `From ${answer.source}`}
+          {answer.source === "Calibre"
+            ? answer.close_matches
+              ? "No exact match. Closest in your Calibre library:"
+              : "From your Calibre library"
+            : answer.close_matches
+              ? `No exact match. Closest on ${answer.source}:`
+              : `From ${answer.source}`}
         </p>
       )}
 

@@ -24,6 +24,7 @@ function book(id: number, fields: Partial<Book> = {}): Book {
     ol_work_key: null,
     cover_id: null,
     google_cover_id: null,
+    calibre_id: null,
     cover_checked: false,
     cover_upload: null,
     status: "read",
@@ -178,6 +179,7 @@ describe("shelfMatcher", () => {
     pages: null,
     cover_id: null,
     google_cover_id: null,
+    calibre_id: null,
   });
 
   it("knows a work by its Open Library key", () => {
@@ -191,5 +193,11 @@ describe("shelfMatcher", () => {
 
   it("does not match another author's book of the same name", () => {
     expect(onShelf(hit("Dune", "Someone Else"))).toBe(false);
+  });
+
+  it("knows a book from the Calibre library by its Calibre id", () => {
+    const withCalibre = shelfMatcher([book(3, { title: "Mage Errant", calibre_id: 146 })]);
+    expect(withCalibre({ ...hit("A retitled edition", "Someone"), calibre_id: 146 })).toBe(true);
+    expect(withCalibre({ ...hit("A retitled edition", "Someone"), calibre_id: 147 })).toBe(false);
   });
 });

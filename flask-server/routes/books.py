@@ -73,14 +73,14 @@ COVER_SIZES = ("S", "M", "L")
 UPLOAD_SIZE = "U"
 _JPEG_MAGIC = b"\xff\xd8\xff"
 # A cover as the page names it (lib/cover-url.ts coverKey).
-_COVER_KEY = re.compile(r"^(?:[1-9]\d{0,9}|g-[A-Za-z0-9_-]{1,20})$")
+_COVER_KEY = re.compile(r"^(?:(?:c-)?[1-9]\d{0,9}|g-[A-Za-z0-9_-]{1,20})$")
 
 _WORK_KEY = re.compile(r"^OL\d{1,29}W$")
 
 _COLUMNS = """
     id, title, authors, published_year, isbn, pages, ol_work_key, cover_id,
-    google_cover_id, cover_checked, cover_upload, status, started_on, finished_on,
-    created_at
+    google_cover_id, calibre_id, cover_checked, cover_upload, status, started_on,
+    finished_on, created_at
 """
 
 # Reading first, then what is done (newest finish first), then the wish list.
@@ -102,6 +102,7 @@ def _book_json(row):
         "ol_work_key": row["ol_work_key"],
         "cover_id": row["cover_id"],
         "google_cover_id": row["google_cover_id"],
+        "calibre_id": row["calibre_id"],
         "cover_checked": bool(row["cover_checked"]),
         "cover_upload": row["cover_upload"],
         "status": row["status"],
@@ -112,8 +113,11 @@ def _book_json(row):
 
 def _cover_key(book):
     """Which cover a book shows from a source, as lib/cover-url.ts coverKey
-    names it: the Open Library cover id, which wins, else "g-" and the Google
-    Books volume id; None when it has neither."""
+    names it: "c-" and its id in the user's Calibre library, which wins; else
+    the Open Library cover id; else "g-" and the Google Books volume id; None
+    when it has none of them."""
+    if book["calibre_id"] is not None:
+        return f"c-{book['calibre_id']}"
     if book["cover_id"] is not None:
         return str(book["cover_id"])
     if book["google_cover_id"]:
@@ -191,6 +195,11 @@ def _parse(data, partial):
 
     if "cover_id" in data:
         error = _optional_int(data, "cover_id", 1, MAX_COVER_ID, fields)
+        if error:
+            return None, error
+
+    if "calibre_id" in data:
+        error = _optional_int(data, "calibre_id", 1, MAX_COVER_ID, fields)
         if error:
             return None, error
 
@@ -332,6 +341,8 @@ def create_book():
         "cover_id": int | null,                an Open Library cover id
         "google_cover_id": "string" | null,    a Google Books volume id, for
                                                a book Open Library has no cover for
+        "calibre_id": int | null,              the book's id in the user's
+                                               Calibre library; its cover wins
         "status": "want" | "reading" | "read", default "read"
         "started_on": "YYYY-MM-DD" | null,     not for "want"
         "finished_on": "YYYY-MM-DD" | null     "read" only, not before started_on
@@ -618,7 +629,8 @@ def fill_covers():
     """
     pending_sql = (
         "FROM books WHERE user_id = %s AND cover_id IS NULL "
-        "AND google_cover_id IS NULL AND NOT cover_checked"
+        "AND google_cover_id IS NULL AND calibre_id IS NULL "
+        "AND cover_upload IS NULL AND NOT cover_checked"
     )
     try:
         with app.get_cursor(dictionary=True) as cursor:
@@ -640,7 +652,7 @@ def fill_covers():
         if looked_up and time.monotonic() > deadline:
             break
         try:
-            cover_id, work_key, google_cover = book_lookup.find_cover(
+            cover_id, work_key, google_cover, calibre_id = book_lookup.find_cover(
                 book["title"], book["authors"], book["isbn"]
             )
         except book_lookup.SearchUnavailable as e:
@@ -648,11 +660,11 @@ def fill_covers():
             if not looked_up:
                 return jsonify({"error": "Book search is unavailable"}), 502
             break
-        looked_up.append((book["id"], cover_id, work_key, google_cover))
+        looked_up.append((book["id"], cover_id, work_key, google_cover, calibre_id))
 
     try:
         with app.get_cursor(dictionary=True) as cursor:
-            for book_id, cover_id, work_key, google_cover in looked_up:
+            for book_id, cover_id, work_key, google_cover, calibre_id in looked_up:
                 if work_key:
                     # Two editions on Goodreads can be one work on Open
                     # Library; the second keeps its cover but not the key.
@@ -668,10 +680,11 @@ def fill_covers():
                     SET cover_checked = TRUE,
                         cover_id = COALESCE(cover_id, %s),
                         google_cover_id = COALESCE(google_cover_id, %s),
+                        calibre_id = COALESCE(calibre_id, %s),
                         ol_work_key = COALESCE(ol_work_key, %s)
                     WHERE id = %s AND user_id = %s
                     """,
-                    (cover_id, google_cover, work_key, book_id, user_id),
+                    (cover_id, google_cover, calibre_id, work_key, book_id, user_id),
                 )
             cursor.execute(f"SELECT COUNT(*) AS n {pending_sql}", (user_id,))
             remaining = cursor.fetchone()["n"]
@@ -681,7 +694,8 @@ def fill_covers():
 
     return jsonify({
         "checked": len(looked_up),
-        "found": sum(1 for _, cover_id, _, google in looked_up if cover_id or google),
+        "found": sum(1 for _, cover, _, google, calibre_id in looked_up
+                     if cover or google or calibre_id),
         "remaining": remaining,
     }), 200
 
@@ -710,7 +724,7 @@ def _serve_cover(book_id, stored, wanted=None):
                 return jsonify({"error": "User not found"}), 404
             cursor.execute(
                 """
-                SELECT bc.image, bc.cover_key, b.cover_id, b.google_cover_id,
+                SELECT bc.image, bc.cover_key, b.cover_id, b.google_cover_id, b.calibre_id,
                        b.cover_upload
                 FROM book_covers bc JOIN books b ON b.id = bc.book_id
                 WHERE bc.book_id = %s AND bc.size = %s AND b.user_id = %s
@@ -795,7 +809,7 @@ def store_cover(book_id, size):
         return jsonify({"error": "size must be S, M or L"}), 400
     cover = request.args.get("cover", "")
     if not _COVER_KEY.match(cover) or (
-        not cover.startswith("g-") and int(cover) > MAX_COVER_ID
+        not cover.startswith("g-") and int(cover.removeprefix("c-")) > MAX_COVER_ID
     ):
         return jsonify({"error": "cover must name a cover"}), 400
     image = _jpeg_body(MAX_COVER_BYTES)
@@ -808,7 +822,7 @@ def store_cover(book_id, size):
             if user_id is None:
                 return jsonify({"error": "User not found"}), 404
             cursor.execute(
-                "SELECT cover_id, google_cover_id FROM books "
+                "SELECT cover_id, google_cover_id, calibre_id FROM books "
                 "WHERE id = %s AND user_id = %s",
                 (book_id, user_id),
             )

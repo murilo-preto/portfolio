@@ -68,6 +68,13 @@ def no_google_key(monkeypatch):
     monkeypatch.delenv("GOOGLE_BOOKS_API_KEY", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_calibre(monkeypatch):
+    """Calibre stays off unless a test turns it on, whatever the host has."""
+    monkeypatch.delenv("CALIBRE_URL", raising=False)
+    monkeypatch.delenv("CALIBRE_LIBRARY", raising=False)
+
+
 @pytest.fixture
 def alice(client):
     return _new_user(client)
@@ -137,7 +144,8 @@ class TestCreate:
         assert book["title"] == "Typed by hand"
         assert book["status"] == "read"
         for key in ("authors", "published_year", "isbn", "pages", "ol_work_key",
-                    "cover_id", "google_cover_id", "started_on", "finished_on"):
+                    "cover_id", "google_cover_id", "calibre_id", "started_on",
+                    "finished_on"):
             assert book[key] is None
 
     def test_the_same_open_library_work_is_refused_twice(self, client, alice):
@@ -399,6 +407,7 @@ class TestSearch:
             "ol_work_key": "OL59844W",
             "cover_id": 8236472,
             "google_cover_id": None,
+            "calibre_id": None,
         }
         assert bare["title"] == "Bare"
         assert bare["ol_work_key"] is None and bare["cover_id"] is None
@@ -573,6 +582,7 @@ class TestSearchFallback:
             "cover_id": None,
             # GOOGLE_VOLUME lists no image.
             "google_cover_id": None,
+            "calibre_id": None,
         }]
         google = urlopen.call_args_list[-1].args[0].full_url
         assert "key=server-key" in google and "q=earthsea" in google
@@ -659,7 +669,7 @@ class TestSearchFallback:
         assert body["results"] == [{
             "title": "The Hobbit", "authors": "J. R. R. Tolkien",
             "published_year": 1937, "isbn": None, "pages": None,
-            "ol_work_key": None, "cover_id": None, "google_cover_id": None,
+            "ol_work_key": None, "cover_id": None, "google_cover_id": None, "calibre_id": None,
         }]
         # Open Library said it was down, so it was not asked a second time.
         ol_calls = [c for c in urlopen.call_args_list if OL in c.args[0].full_url]
@@ -1420,3 +1430,229 @@ class TestUploadedCovers:
             f"/books/{book['id']}/cover/upload", headers=alice[1]
         ).data == _jpeg(b"\x01")
         assert _listing(client, alice)[0]["cover_upload"] == 1
+
+
+# ─── Calibre ──────────────────────────────────────────────────────────────────
+
+
+CALIBRE_URL = "http://calibre.test:8081"
+CALIBRE_SEARCH = "calibre.test:8081/ajax/search"
+CALIBRE_BOOKS = "calibre.test:8081/ajax/books"
+
+BLACKFLAME_META = {
+    "title": "Blackflame",
+    "authors": ["Will Wight"],
+    "pubdate": "2018-05-31T04:00:00+00:00",
+    "identifiers": {"isbn": "978-1-7321-1203-7", "google": "o9hJ0AEACAAJ"},
+    "series": "Cradle Series",
+    "series_index": 3.0,
+    "pages": 0,
+}
+EARTHSEA_META = {
+    "title": "A Wizard of Earthsea",
+    "authors": ["Ursula K. Le Guin"],
+    # Calibre's way of saying it does not know.
+    "pubdate": "0101-01-01T00:00:00+00:00",
+    "identifiers": {"openlibrary": "OL59844W"},
+    "series": None,
+    "pages": 183,
+}
+
+
+@pytest.fixture
+def with_calibre(monkeypatch):
+    monkeypatch.setenv("CALIBRE_URL", f"{CALIBRE_URL}/")
+    monkeypatch.setenv("CALIBRE_LIBRARY", "Biblioteca")
+
+
+def _calibre_found(*books):
+    """The two answers a Calibre search gives: ids, then their metadata."""
+    ids = [book_id for book_id, _ in books]
+    return (
+        (CALIBRE_SEARCH, [{"book_ids": ids}]),
+        (CALIBRE_BOOKS, [{str(book_id): meta for book_id, meta in books}]),
+    )
+
+
+class TestCalibreSearch:
+    def _search(self, client, user, q):
+        return client.get("/books/search", query_string={"q": q}, headers=user[1])
+
+    def test_the_library_answers_first_and_open_library_is_not_asked(
+        self, client, alice, with_calibre
+    ):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            *_calibre_found((146, BLACKFLAME_META)),
+        )) as urlopen:
+            response = self._search(client, alice, "blackflame wight")
+
+        body = response.get_json()
+        assert response.status_code == 200
+        assert body["source"] == "Calibre" and body["close_matches"] is False
+        assert body["results"] == [{
+            # The series joins the title the way the shelf reads it.
+            "title": "Blackflame (Cradle, #3)",
+            "authors": "Will Wight",
+            "published_year": 2018,
+            "isbn": "9781732112037",
+            # Calibre's 0 means unknown.
+            "pages": None,
+            "ol_work_key": None,
+            "cover_id": None,
+            "google_cover_id": None,
+            "calibre_id": 146,
+        }]
+        query = urlopen.call_args_list[0].args[0].full_url
+        assert query.startswith(f"{CALIBRE_URL}/ajax/search/Biblioteca?")
+        # Every word must be in the title, an author or the series.
+        assert "query=%28title%3A%22blackflame%22+or+authors%3A%22blackflame%22" in query
+        assert "+and+%28title%3A%22wight%22" in query
+
+    def test_an_unknown_date_is_no_year_and_an_open_library_key_is_kept(
+        self, client, alice, with_calibre
+    ):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            *_calibre_found((9, EARTHSEA_META)),
+        )):
+            hit = self._search(client, alice, "earthsea").get_json()["results"][0]
+        assert hit["title"] == "A Wizard of Earthsea"
+        assert hit["published_year"] is None
+        assert (hit["pages"], hit["ol_work_key"], hit["calibre_id"]) == (183, "OL59844W", 9)
+
+    def test_an_isbn_is_looked_up_by_identifier(self, client, alice, with_calibre):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            *_calibre_found((146, BLACKFLAME_META)),
+        )) as urlopen:
+            self._search(client, alice, "978-1-7321-1203-7")
+        assert "query=identifiers%3Aisbn%3A9781732112037" in urlopen.call_args_list[0].args[0].full_url
+
+    def test_nothing_in_the_library_moves_on_to_open_library(self, client, alice, with_calibre):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (CALIBRE_SEARCH, {"book_ids": []}),
+            (OL, {"docs": [HOBBIT_HIT]}),
+        )):
+            body = self._search(client, alice, "the hobbit").get_json()
+        assert body["source"] == "Open Library"
+        assert body["results"][0]["cover_id"] == 14627509
+
+    def test_an_unreachable_library_is_skipped(self, client, alice, with_calibre):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (CALIBRE_SEARCH, DOWN),
+            (OL, {"docs": [HOBBIT_HIT]}),
+        )):
+            response = self._search(client, alice, "the hobbit")
+        assert response.status_code == 200
+        assert response.get_json()["source"] == "Open Library"
+
+    def test_close_matches_ask_the_library_first(self, client, alice, with_calibre):
+        hobbit = {"title": "The Hobbit", "authors": ["J.R.R. Tolkien"], "series": None}
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (CALIBRE_SEARCH, [{"book_ids": []}, {"book_ids": [3, 4]}]),
+            (CALIBRE_BOOKS, {"3": hobbit, "4": {"title": "Holes", "authors": ["Louis Sachar"]}}),
+            (OL, {"docs": []}),
+            ("openlibrary.org/search.json", {"docs": []}),
+        )) as urlopen:
+            body = self._search(client, alice, "hobit tolkein").get_json()
+
+        assert body["source"] == "Calibre" and body["close_matches"] is True
+        assert [r["title"] for r in body["results"]] == ["The Hobbit"]
+        fuzzy = [c.args[0].full_url for c in urlopen.call_args_list if CALIBRE_SEARCH in c.args[0].full_url][1]
+        # Each word cut to a prefix, any of them enough.
+        assert "%22hobi%22" in fuzzy and "%22tolk%22" in fuzzy and "+or+" in fuzzy
+
+    def test_the_library_is_not_asked_without_a_url(self, client, alice):
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (OL, {"docs": [HOBBIT_HIT]}),
+        )) as urlopen:
+            self._search(client, alice, "the hobbit")
+        assert not any("calibre" in c.args[0].full_url for c in urlopen.call_args_list)
+
+
+class TestCalibreBooks:
+    def test_a_book_from_the_library_keeps_its_calibre_id(self, client, alice):
+        book = _book(client, alice, title="Blackflame (Cradle, #3)", calibre_id=146)
+        assert book["calibre_id"] == 146
+        assert _listing(client, alice)[0]["calibre_id"] == 146
+
+    @pytest.mark.parametrize("value", [0, -1, "146", 4294967296, True])
+    def test_a_bad_calibre_id_is_refused(self, client, alice, value):
+        response = _create(client, alice, title="x", calibre_id=value)
+        assert response.status_code == 400
+        assert "calibre_id" in response.get_json()["error"]
+
+    def test_its_cover_is_stored_under_c_and_its_id_and_wins(self, client, alice):
+        book = _book(client, alice, **{**EARTHSEA, "calibre_id": 146})
+
+        assert _store(client, alice, book, "M", cover=EARTHSEA_KEY).status_code == 409
+        assert _store(client, alice, book, "M", _jpeg(b"\x04"), cover="c-146").status_code == 204
+        assert _cover_rows(book["id"]) == [("M", "c-146")]
+        assert client.get(f"/books/{book['id']}/cover/M", headers=alice[1]).data == _jpeg(b"\x04")
+
+    def test_matching_a_book_to_the_library_drops_its_old_images(self, client, alice):
+        book = _book(client, alice, **EARTHSEA)
+        _store(client, alice, book, "M")
+
+        client.patch(f"/books/{book['id']}", headers=alice[1], json={"calibre_id": 146})
+        assert _cover_rows(book["id"]) == []
+
+
+class TestCalibreCoverFill:
+    def _fill(self, client, user):
+        return client.post("/books/covers/fill", headers=user[1])
+
+    def test_a_book_in_the_library_takes_its_cover_from_there(self, client, alice, with_calibre):
+        _book(client, alice, title="Blackflame (Cradle, #3)", authors="Will Wight")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            *_calibre_found((146, BLACKFLAME_META)),
+        )) as urlopen:
+            body = self._fill(client, alice).get_json()
+
+        assert (body["checked"], body["found"]) == (1, 1)
+        stored = _listing(client, alice)[0]
+        assert (stored["calibre_id"], stored["cover_id"], stored["cover_checked"]) == (146, None, True)
+        query = urlopen.call_args_list[0].args[0].full_url
+        assert "title%3A%22Blackflame%22+and+authors%3A%22Will+Wight%22" in query
+
+    def test_an_isbn_in_the_library_is_the_book_whatever_its_title(
+        self, client, alice, with_calibre
+    ):
+        _book(client, alice, title="Cradle 3", isbn="9781732112037")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (CALIBRE_SEARCH, [{"book_ids": [146]}, {"book_ids": []}]),
+            (CALIBRE_BOOKS, {"146": BLACKFLAME_META}),
+        )):
+            self._fill(client, alice)
+        assert _listing(client, alice)[0]["calibre_id"] == 146
+
+    def test_another_title_in_the_library_is_not_taken(self, client, alice, with_calibre):
+        _book(client, alice, title="Dune", authors="Frank Herbert")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            *_calibre_found((7, {"title": "Dune Messiah", "authors": ["Frank Herbert"]})),
+            (OL, {"docs": []}),
+        )):
+            self._fill(client, alice)
+        stored = _listing(client, alice)[0]
+        assert stored["calibre_id"] is None and stored["cover_checked"] is True
+
+    def test_an_unreachable_library_falls_back_to_open_library(self, client, alice, with_calibre):
+        _book(client, alice, title="The Hobbit", authors="J.R.R. Tolkien")
+
+        with patch.object(book_http.urllib.request, "urlopen", side_effect=_routed(
+            (CALIBRE_SEARCH, DOWN),
+            (OL, {"docs": [HOBBIT_HIT]}),
+        )):
+            self._fill(client, alice)
+        stored = _listing(client, alice)[0]
+        assert (stored["calibre_id"], stored["cover_id"]) == (None, 14627509)
+
+    def test_a_book_with_an_uploaded_cover_needs_no_lookup(self, client, alice, with_calibre):
+        book = _book(client, alice, title="Typed in")
+        _upload(client, alice, book)
+
+        with patch.object(book_http.urllib.request, "urlopen") as urlopen:
+            body = self._fill(client, alice).get_json()
+        assert (body["checked"], body["remaining"]) == (0, 0)
+        urlopen.assert_not_called()

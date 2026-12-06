@@ -64,6 +64,10 @@ services:
       # Read at request time by the API route proxies, which relay the caller's
       # address to Flask under this secret. See lib/proxy-headers.ts.
       INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET:-}
+      # The user's Calibre content server, for the covers of books from it
+      # (lib/cover-sources.ts). Flask reads the same two through env_file.
+      CALIBRE_URL: ${CALIBRE_URL:-}
+      CALIBRE_LIBRARY: ${CALIBRE_LIBRARY:-}
     depends_on:
       - flask
     healthcheck:

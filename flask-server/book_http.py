@@ -1,6 +1,6 @@
 """The one way the bookshelf talks to a book metadata provider.
 
-Every provider (openlibrary.py, googlebooks.py, inventaire.py) fetches through
+Every provider (calibre.py, openlibrary.py, googlebooks.py, inventaire.py) fetches through
 `get_json`, so each request carries the same generic User-Agent and nothing
 about the user, and every failure surfaces as SearchUnavailable.
 
@@ -82,12 +82,13 @@ def year_of(text):
 
 
 def book_row(title, authors=None, published_year=None, isbn=None, pages=None,
-             ol_work_key=None, cover_id=None, google_cover_id=None):
+             ol_work_key=None, cover_id=None, google_cover_id=None, calibre_id=None):
     """A search result in the shape every provider returns, clipped to the columns."""
     if isinstance(authors, list):
         authors = ", ".join(a for a in authors if isinstance(a, str) and a)
     pages = as_int(pages)
     cover_id = as_int(cover_id)
+    calibre_id = as_int(calibre_id)
     year = as_int(published_year)
     return {
         "title": title[:255] if isinstance(title, str) else "",
@@ -98,4 +99,5 @@ def book_row(title, authors=None, published_year=None, isbn=None, pages=None,
         "ol_work_key": ol_work_key,
         "cover_id": cover_id if cover_id is not None and cover_id > 0 else None,
         "google_cover_id": google_cover_id,
+        "calibre_id": calibre_id if calibre_id is not None and calibre_id > 0 else None,
     }

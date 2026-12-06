@@ -136,13 +136,15 @@ function titleAuthorKey(title: string, authors: string | null): string {
 }
 
 /**
- * A matcher for search results already on the shelf: the same Open Library
- * work, or the same title by the same first author.
+ * A matcher for search results already on the shelf: the same Calibre book,
+ * the same Open Library work, or the same title by the same first author.
  */
 export function shelfMatcher(books: Book[]): (result: BookSearchResult) => boolean {
+  const calibre = new Set(books.map((b) => b.calibre_id).filter((id) => id != null));
   const works = new Set(books.map((b) => b.ol_work_key).filter(Boolean));
   const titles = new Set(books.map((b) => titleAuthorKey(b.title, b.authors)));
   return (result) =>
+    (result.calibre_id != null && calibre.has(result.calibre_id)) ||
     (result.ol_work_key != null && works.has(result.ol_work_key)) ||
     titles.has(titleAuthorKey(result.title, result.authors));
 }

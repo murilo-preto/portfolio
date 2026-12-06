@@ -37,7 +37,11 @@ export function BookForm({
     }
   }
 
-  const formCover = coverKey({ cover_id: form.coverId, google_cover_id: form.googleCoverId });
+  const formCover = coverKey({
+    cover_id: form.coverId,
+    google_cover_id: form.googleCoverId,
+    calibre_id: form.calibreId,
+  });
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3">

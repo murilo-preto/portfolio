@@ -28,6 +28,7 @@ export type FormValues = {
   olWorkKey: string | null;
   coverId: number | null;
   googleCoverId: string | null;
+  calibreId: number | null;
 };
 
 export const EMPTY_FORM: FormValues = {
@@ -42,6 +43,7 @@ export const EMPTY_FORM: FormValues = {
   olWorkKey: null,
   coverId: null,
   googleCoverId: null,
+  calibreId: null,
 };
 
 /** Today as YYYY-MM-DD in the browser's own time zone, not UTC. */
@@ -65,6 +67,7 @@ export function formFromBook(book: Book | BookSearchResult, status?: BookStatus)
     olWorkKey: book.ol_work_key,
     coverId: book.cover_id,
     googleCoverId: book.google_cover_id,
+    calibreId: book.calibre_id,
   };
 }
 
@@ -88,6 +91,7 @@ export function bodyFromForm(form: FormValues) {
     ol_work_key: form.olWorkKey,
     cover_id: form.coverId,
     google_cover_id: form.googleCoverId,
+    calibre_id: form.calibreId,
     status: form.status,
     started_on: form.status === "want" ? null : form.startedOn || null,
     finished_on: form.status === "read" ? form.finishedOn || null : null,
@@ -105,7 +109,13 @@ export function statusChangeBody(book: Book, status: BookStatus) {
 
 /** No cover yet, and no lookup has asked about it. */
 export function needsCover(book: Book): boolean {
-  return book.cover_id == null && book.google_cover_id == null && !book.cover_checked;
+  return (
+    book.cover_id == null &&
+    book.google_cover_id == null &&
+    book.calibre_id == null &&
+    book.cover_upload == null &&
+    !book.cover_checked
+  );
 }
 
 export async function readError(res: Response, fallback: string): Promise<string> {

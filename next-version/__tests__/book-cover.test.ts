@@ -307,19 +307,74 @@ describe("Google Books covers", () => {
   });
 });
 
-describe("cover URLs", () => {
-  const book = { id: 7, cover_id: null, google_cover_id: null, cover_upload: null };
+describe("Calibre covers", () => {
+  const CALIBRE = "http://calibre.lan:8081";
 
-  it("names a cover by Open Library's id, else Google's, else none", () => {
-    expect(coverKey({ cover_id: 8236472, google_cover_id: "jdbf0QEACAAJ" })).toBe("8236472");
-    expect(coverKey({ cover_id: null, google_cover_id: "jdbf0QEACAAJ" })).toBe("g-jdbf0QEACAAJ");
-    expect(coverKey({ cover_id: null, google_cover_id: null })).toBeNull();
+  afterEach(() => {
+    delete process.env.CALIBRE_URL;
+    delete process.env.CALIBRE_LIBRARY;
+  });
+
+  it("fetches a sized thumbnail from the configured library and hands it to Flask", async () => {
+    process.env.CALIBRE_URL = `${CALIBRE}/`;
+    process.env.CALIBRE_LIBRARY = "Biblioteca_do_calibre";
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      if (url.startsWith(FLASK)) {
+        return init.method === "PUT" ? new Response(null, { status: 204 }) : json(404);
+      }
+      if (url.startsWith(CALIBRE)) return jpeg(100, 6);
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    const res = await getStored("7", "c-146-M.jpg");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Cover-Source")).toBe("calibre");
+    expect(calls(CALIBRE)[0][0]).toBe(
+      `${CALIBRE}/get/thumb/146/Biblioteca_do_calibre?sz=400x600`,
+    );
+    const put = calls(FLASK).find(([, init]) => init?.method === "PUT")!;
+    expect(put[0]).toBe(`${FLASK}/books/7/cover/M?cover=c-146`);
+  });
+
+  it("leaves the library out of the URL when none is named", async () => {
+    process.env.CALIBRE_URL = CALIBRE;
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith(CALIBRE) ? jpeg() : json(404),
+    );
+    await getPassthrough("c-146-S.jpg");
+    expect(calls(CALIBRE)[0][0]).toBe(`${CALIBRE}/get/thumb/146?sz=160x240`);
+  });
+
+  it("answers 404, asking nothing, when no Calibre server is configured", async () => {
+    serve({});
+    const res = await getPassthrough("c-146-M.jpg");
+    expect(res.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["c-0-M.jpg", "c-abc-M.jpg", "c-4294967296-M.jpg"])("refuses %s", async (file) => {
+    expect((await getPassthrough(file)).status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("cover URLs", () => {
+  const book = { id: 7, cover_id: null, google_cover_id: null, calibre_id: null, cover_upload: null };
+
+  it("names a cover by Calibre's id, else Open Library's, else Google's, else none", () => {
+    const none = { cover_id: null, google_cover_id: null, calibre_id: null };
+    expect(coverKey({ ...none, cover_id: 8236472, google_cover_id: "x", calibre_id: 146 })).toBe("c-146");
+    expect(coverKey({ ...none, cover_id: 8236472, google_cover_id: "jdbf0QEACAAJ" })).toBe("8236472");
+    expect(coverKey({ ...none, google_cover_id: "jdbf0QEACAAJ" })).toBe("g-jdbf0QEACAAJ");
+    expect(coverKey(none)).toBeNull();
     expect(coverUrl("g-jdbf0QEACAAJ", "L")).toBe("/api/books/covers/g-jdbf0QEACAAJ-L.jpg");
   });
 
   it("gives a shelved book its upload first, then its source's cover, else none", () => {
     expect(bookCoverUrl({ ...book, cover_id: 8236472, google_cover_id: "x", cover_upload: 3 }, "M"))
       .toBe("/api/books/7/covers/upload-3.jpg");
+    expect(bookCoverUrl({ ...book, cover_id: 8236472, calibre_id: 146 }, "L"))
+      .toBe("/api/books/7/covers/c-146-L.jpg");
     expect(bookCoverUrl({ ...book, cover_id: 8236472, google_cover_id: "x" }, "M"))
       .toBe("/api/books/7/covers/8236472-M.jpg");
     expect(bookCoverUrl({ ...book, google_cover_id: "jdbf0QEACAAJ" }, "S"))

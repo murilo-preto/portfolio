@@ -2,20 +2,24 @@
 
 Search (GET /books/search) runs in two phases:
 
-1. As typed: Open Library, then Google Books (only with GOOGLE_BOOKS_API_KEY;
-   see googlebooks.py). The first provider with any hit answers.
-2. Close matches, when nothing matched as typed: Open Library again with each
-   word cut to a wildcard prefix, then Inventaire, whose search forgives
-   typos. These hits are scored against the query here and only those close
-   enough are kept, best first.
+1. As typed: the user's own Calibre library (only with CALIBRE_URL; see
+   calibre.py), then Open Library, then Google Books (only with
+   GOOGLE_BOOKS_API_KEY; see googlebooks.py). The first provider with any hit
+   answers.
+2. Close matches, when nothing matched as typed: Calibre with each word cut to
+   a prefix, Open Library again with each word cut to a wildcard prefix, then
+   Inventaire, whose search forgives typos. These hits are scored against the
+   query here and only those close enough are kept, best first.
 
 A provider that cannot be reached is skipped, not fatal: the search is
 unavailable only when every provider it tried failed. All of it shares one
 time budget, so a slow chain still answers well inside gunicorn's 30 s.
 
-The cover fill (find_cover) takes an exact title match first and a close one
-second, and asks Google Books when Open Library has nothing by title: first
-for an ISBN Open Library has a cover for, then for Google's own cover image.
+The cover fill (find_cover) asks Calibre first, for the same book by ISBN or
+by title and author. Failing that, on Open Library it takes an exact title
+match first and a close one second, and asks Google Books when Open Library
+has nothing by title: first for an ISBN Open Library has a cover for, then for
+Google's own cover image.
 
 Nothing about the user is sent to any provider (book_http.py).
 """
@@ -25,6 +29,7 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
+import calibre
 import googlebooks
 import inventaire
 import openlibrary
@@ -37,10 +42,12 @@ MAX_QUERY_LENGTH = 200
 RESULT_LIMIT = 10
 
 # Every request a search makes fits in this. Up to five requests can be
-# asked of four providers, and five seconds each would be 25 s.
+# asked of four providers, and five seconds each would be 25 s. Calibre is
+# on the LAN and answers in milliseconds, so its few requests add little.
 SEARCH_BUDGET_SECONDS = 20
-# One book's cover lookup: up to three Open Library requests, then Google
-# Books and one more Open Library request for the ISBN it found.
+# One book's cover lookup: Calibre's few, then up to three Open Library
+# requests, then Google Books and one more Open Library request for the ISBN
+# it found.
 LOOKUP_BUDGET_SECONDS = 15
 
 # How close a hit must be to the query to count as a close match: the mean,
@@ -161,7 +168,10 @@ def search(query):
     def found(results, source, close=False):
         return {"results": results, "source": source, "close_matches": close}
 
-    as_typed = [("Open Library", lambda: openlibrary.search(query, deadline))]
+    as_typed = []
+    if calibre.enabled():
+        as_typed.append(("Calibre", lambda: calibre.search(query, isbn, deadline)))
+    as_typed.append(("Open Library", lambda: openlibrary.search(query, deadline)))
     if googlebooks.enabled():
         as_typed.append(
             ("Google Books", lambda: googlebooks.search(query, isbn, deadline))
@@ -174,6 +184,8 @@ def search(query):
     # An ISBN is matched exactly or not at all.
     if not isbn:
         close = []
+        if "Calibre" in answered:
+            close.append(("Calibre", lambda: calibre.fuzzy_search(query, deadline)))
         # Open Library already said it is unreachable; no point asking again.
         if "Open Library" in answered:
             close.append(
@@ -194,28 +206,60 @@ def search(query):
 # ─── Covers ──────────────────────────────────────────────────────────────────
 
 
-def find_cover(title, authors, isbn):
-    """(cover_id, work_key, google_cover_id) for a book; all None when nothing fits.
+def _calibre_match(title, author, isbn, deadline):
+    """The Calibre id of this book in the user's library, else None.
 
-    An ISBN is an exact match, so its hit is taken as is. Otherwise it searches
+    A hit by ISBN is the book. Otherwise a hit must have the same title, or a
+    close one with the author agreeing too. Unlike titles_match, one title
+    merely starting with the other is not enough: a library holds whole series,
+    and "Dune" is not "Dune Messiah". Calibre being down only means asking the
+    public providers instead.
+    """
+    try:
+        candidates = calibre.cover_candidates(plain_title(title), author, isbn, deadline)
+    except SearchUnavailable as e:
+        logger.warning(f"Calibre cover lookup failed: {e}")
+        return None
+    ours = _comparable(plain_title(title))
+    for book_id, theirs, their_authors, by_isbn in candidates:
+        if by_isbn or (ours and _comparable(plain_title(theirs)) == ours):
+            return book_id
+    for book_id, theirs, their_authors, _ in candidates:
+        if titles_close(title, theirs) and authors_agree(author, their_authors):
+            return book_id
+    return None
+
+
+def find_cover(title, authors, isbn):
+    """(cover_id, work_key, google_cover_id, calibre_id) for a book; all None
+    when nothing fits.
+
+    The user's Calibre library is asked first: if the book is there, its
+    Calibre id is the answer, and its cover is the user's own. Otherwise, an
+    ISBN is an exact match, so its hit is taken as is. Otherwise it searches
     Open Library by title and first author, then by free text, and takes the
     first hit whose title agrees; failing that, the closest hit whose title is
     nearly the same and whose author agrees. A near miss leaves the
     placeholder rather than another book's cover. Last, Google Books may know
     the book under that title and give an ISBN Open Library has a cover for;
     failing that, its own cover image of a volume whose title agrees. At most
-    one of cover_id and google_cover_id is set.
+    one of the four is set.
 
     Raises SearchUnavailable when Open Library cannot be asked at all, or the
     lookup outlasts LOOKUP_BUDGET_SECONDS; the book then stays unchecked.
     """
     deadline = Deadline(LOOKUP_BUDGET_SECONDS)
+    author = authors.split(",")[0].strip() if authors else ""
+    if calibre.enabled():
+        calibre_id = _calibre_match(title, author, isbn, deadline)
+        if calibre_id:
+            return None, None, None, calibre_id
+
     if isbn:
         cover_id, work_key = openlibrary.cover_by_isbn(isbn, deadline)
         if cover_id:
-            return cover_id, work_key, None
+            return cover_id, work_key, None, None
 
-    author = authors.split(",")[0].strip() if authors else ""
     plain = plain_title(title)
     by_field = {"title": plain, **({"author": author} if author else {})}
     closest = None
@@ -229,7 +273,7 @@ def find_cover(title, authors, isbn):
             if not isinstance(theirs, str) or not cover_id:
                 continue
             if titles_match(title, theirs):
-                return cover_id, work_key, None
+                return cover_id, work_key, None, None
             if titles_close(title, theirs) and authors_agree(
                 author, doc.get("author_name")
             ):
@@ -237,7 +281,7 @@ def find_cover(title, authors, isbn):
                 if closest is None or score > closest[0]:
                     closest = (score, cover_id, work_key)
     if closest:
-        return closest[1], closest[2], None
+        return closest[1], closest[2], None, None
 
     google_cover = None
     if googlebooks.enabled():
@@ -254,11 +298,11 @@ def find_cover(title, authors, isbn):
                     asked_isbn = True
                     cover_id, work_key = openlibrary.cover_by_isbn(other_isbn, deadline)
                     if cover_id:
-                        return cover_id, work_key, None
+                        return cover_id, work_key, None, None
                 if google_cover is None:
                     google_cover = volume_cover
         except SearchUnavailable as e:
             # Open Library has already answered for this book; Google is
             # only a second opinion, so its failure does not hold it back.
             logger.warning(f"Google Books cover lookup failed: {e}")
-    return None, None, google_cover
+    return None, None, google_cover, None

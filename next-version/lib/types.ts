@@ -163,6 +163,11 @@ export interface Book {
    * image is stored with the book once fetched; cover_id wins when both are set.
    */
   google_cover_id: string | null;
+  /**
+   * The book's id in the user's own Calibre library, when it was added from
+   * there or matched to it. Its cover wins over Open Library's and Google's.
+   */
+  calibre_id: number | null;
   /** Version of the user's own cover, bumped by each upload; null for none. */
   cover_upload: number | null;
   /** A cover lookup already ran for this book (found or not). */
@@ -176,7 +181,8 @@ export interface Book {
 /**
  * A search hit, shaped like the fields a book can hold. Only Open Library hits
  * carry `ol_work_key` and `cover_id`, and only Google Books hits
- * `google_cover_id`; the other providers leave them null.
+ * `google_cover_id`, and only Calibre hits `calibre_id`; the other providers
+ * leave them null.
  */
 export type BookSearchResult = Omit<
   Book,
@@ -187,7 +193,7 @@ export type BookSearchResult = Omit<
 export interface BookSearchResponse {
   results: BookSearchResult[];
   /** The provider that answered; null when none had anything. */
-  source: "Open Library" | "Google Books" | "Inventaire" | null;
+  source: "Calibre" | "Open Library" | "Google Books" | "Inventaire" | null;
   /** Nothing matched as typed; these are the nearest hits instead. */
   close_matches: boolean;
 }

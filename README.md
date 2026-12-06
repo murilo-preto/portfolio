@@ -138,7 +138,7 @@ categories are invisible to another.
 | POST   | `/books`             | JWT  | Add a book (metadata only); 409 if that Open Library work is already shelved |
 | PATCH  | `/books/<id>`        | JWT  | Change any field; the status and date rules apply to the result |
 | DELETE | `/books/<id>`        | JWT  | Remove a book                                                |
-| GET    | `/books/search?q=`   | JWT  | Look a book up: Open Library, then Google Books and Inventaire, then close matches for a typo (Flask calls them; nothing stored) |
+| GET    | `/books/search?q=`   | JWT  | Look a book up: your Calibre library (with `CALIBRE_URL`), then Open Library, then Google Books and Inventaire, then close matches for a typo (Flask calls them; nothing stored) |
 | POST   | `/books/import/goodreads` | JWT | Shelve a Goodreads library export (`{csv}`); skips books already shelved |
 | POST   | `/books/covers/fill` | JWT  | Look up covers for the next 5 books without one; call until `remaining` is 0 |
 | GET    | `/books/<id>/cover/<S\|M\|L>?cover=` | JWT | A stored image of the book's current cover (JPEG); 404 if not stored, or if `cover` (optional) names another. Not rate-limited |
@@ -147,8 +147,9 @@ categories are invisible to another.
 | PUT    | `/books/<id>/cover/upload` | JWT | Upload a cover of your own (raw JPEG body, ≤ 2 MB); bumps the book's `cover_upload` |
 | DELETE | `/books/<id>/cover/upload` | JWT | Drop the uploaded cover, back to its source's |
 
-A cover is named by its key: the Open Library cover id (`8236472`), which
-wins, else `g-` and the Google Books volume id (`g-jdbf0QEACAAJ`). Cover images
+A cover is named by its key: `c-` and the book's id in your Calibre library
+(`c-146`), which wins; else the Open Library cover id (`8236472`); else `g-`
+and the Google Books volume id (`g-jdbf0QEACAAJ`). Cover images
 are kept in MySQL (`book_covers`, one row per book and size) and reach the
 browser through Next.js. `GET /api/books/<id>/covers/<key>-<S|M|L>.jpg` serves
 a stored cover, or fetches it from its source once and stores it;

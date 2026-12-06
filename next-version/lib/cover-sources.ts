@@ -1,6 +1,6 @@
 /**
- * Fetching cover images from their sources, Open Library and Google Books, for
- * the cover routes.
+ * Fetching cover images from their sources, the user's Calibre library, Open
+ * Library and Google Books, for the cover routes.
  *
  * A shelved book's cover is kept in MySQL (Flask's book_covers table) once it
  * has been fetched, and served from there; see
@@ -14,7 +14,10 @@
  * serves the bytes.
  *
  * The upstream URL is built here from the id alone, so a request can only ever
- * reach covers.openlibrary.org or books.google.com.
+ * reach covers.openlibrary.org, books.google.com, or the Calibre content server
+ * configured in CALIBRE_URL (with CALIBRE_LIBRARY, as Flask's calibre.py reads
+ * them). With no CALIBRE_URL, a Calibre cover is "missing" and the page draws
+ * one.
  *
  * - Open Library answers 404 for an id with no image (because of
  *   `default=false`); Google answers 200 with an "image not available" PNG,
@@ -31,8 +34,11 @@ export const COVER_SIZES = ["S", "M", "L"] as const;
 export type CoverSize = (typeof COVER_SIZES)[number];
 
 const MAX_COVER_ID = 4294967295;
-/** A cover's key (lib/cover-url.ts coverKey) and size, e.g. "8236472-M.jpg", "g-jdbf0QEACAAJ-M.jpg". */
-const COVER_FILE = /^([1-9]\d{0,9}|g-[A-Za-z0-9_-]{1,20})-([SML])\.jpg$/;
+/**
+ * A cover's key (lib/cover-url.ts coverKey) and size: "8236472-M.jpg",
+ * "g-jdbf0QEACAAJ-M.jpg", "c-146-M.jpg".
+ */
+const COVER_FILE = /^((?:c-)?[1-9]\d{0,9}|g-[A-Za-z0-9_-]{1,20})-([SML])\.jpg$/;
 const UPLOAD_FILE = /^upload-([1-9]\d{0,9})\.jpg$/;
 
 export const UPSTREAM_TIMEOUT_MS = 10_000;
@@ -41,6 +47,8 @@ const USER_AGENT = "Namu/1.0";
 
 /** Widths asked of Google for each size, near what Open Library serves. */
 const GOOGLE_WIDTH: Record<CoverSize, number> = { S: 160, M: 400, L: 800 };
+/** The box Calibre's thumbnail is fitted into, for each size. */
+const CALIBRE_BOX: Record<CoverSize, string> = { S: "160x240", M: "400x600", L: "800x1200" };
 
 export type CoverResult =
   | { kind: "image"; bytes: Uint8Array<ArrayBuffer> }
@@ -51,6 +59,7 @@ export type CoverResult =
 export type CoverRef = { key: string; size: CoverSize } & (
   | { source: "openlibrary"; id: number }
   | { source: "google"; id: string }
+  | { source: "calibre"; id: number }
 );
 
 export type CoverFile = ({ kind: "cover" } & CoverRef) | { kind: "upload"; version: number };
@@ -67,6 +76,11 @@ export function parseCoverFile(file: string): CoverFile | null {
     if (key.startsWith("g-")) {
       return { kind: "cover", key, size, source: "google", id: key.slice(2) };
     }
+    if (key.startsWith("c-")) {
+      const id = Number(key.slice(2));
+      if (id > MAX_COVER_ID) return null;
+      return { kind: "cover", key, size, source: "calibre", id };
+    }
     const id = Number(key);
     if (id > MAX_COVER_ID) return null;
     return { kind: "cover", key, size, source: "openlibrary", id };
@@ -80,7 +94,20 @@ export function parseCoverFile(file: string): CoverFile | null {
   return null;
 }
 
-function upstreamUrl(cover: CoverRef): string {
+/** The Calibre content server, as Flask's calibre.py reads it; null when unset. */
+function calibreBase(): string | null {
+  const url = (process.env.CALIBRE_URL ?? "").trim().replace(/\/+$/, "");
+  return /^https?:\/\//.test(url) ? url : null;
+}
+
+function upstreamUrl(cover: CoverRef): string | null {
+  if (cover.source === "calibre") {
+    const base = calibreBase();
+    if (!base) return null;
+    const library = (process.env.CALIBRE_LIBRARY ?? "").trim();
+    const path = library ? `/${encodeURIComponent(library)}` : "";
+    return `${base}/get/thumb/${cover.id}${path}?sz=${CALIBRE_BOX[cover.size]}`;
+  }
   if (cover.source === "google") {
     return (
       `https://books.google.com/books/content?id=${cover.id}` +
@@ -109,9 +136,11 @@ export function fetchCover(cover: CoverRef): Promise<CoverResult> {
 }
 
 async function fetchOnce(cover: CoverRef): Promise<CoverResult> {
+  const url = upstreamUrl(cover);
+  if (!url) return { kind: "missing" };
   let res: Response;
   try {
-    res = await fetch(upstreamUrl(cover), {
+    res = await fetch(url, {
       headers: { "User-Agent": USER_AGENT },
       redirect: "follow",
       cache: "no-store",

@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **917 Python tests and 147
+integration, e2e — against the full stack. Expect **937 Python tests and 154
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -164,12 +164,16 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   seeds; a test asserts it, because the baseline is frozen and cannot follow
 - `flask-server/book_lookup.py` — the bookshelf's book search and cover
   lookup, and all of Flask's **outbound calls to third parties** (the other is
-  the Next.js cover fetch, `lib/cover-sources.ts`). It asks
-  `openlibrary.py` first, then `googlebooks.py` (only when
-  `GOOGLE_BOOKS_API_KEY` is set: Google's keyless quota is zero), and when
-  nothing matches as typed, close matches: Open Library with wildcard prefixes
-  (it ignores Solr's `~`), then `inventaire.py`, ranked locally by word
-  similarity. Every request goes through `book_http.py`: the search text and a
+  the Next.js cover fetch, `lib/cover-sources.ts`). It asks the user's own
+  Calibre library first (`calibre.py`, only when `CALIBRE_URL` is set: its
+  content server's JSON API on the LAN, every query word in a title, author or
+  series; a hit in a series gets a Goodreads-style `(Series, #N)` suffix so
+  the shelf groups it), then `openlibrary.py`, then `googlebooks.py` (only
+  when `GOOGLE_BOOKS_API_KEY` is set: Google's keyless quota is zero), and
+  when nothing matches as typed, close matches: Calibre with word prefixes,
+  Open Library with wildcard prefixes (it ignores Solr's `~`), then
+  `inventaire.py`, ranked locally by word similarity. The cover fill asks
+  Calibre first too, by ISBN or by title and author. Every request goes through `book_http.py`: the search text and a
   generic User-Agent, nothing about the user, 5 s per request inside one
   budget per lookup. A provider failure only moves on to the next; the search
   is a 502 only when every provider failed, and the page falls back to manual
@@ -191,16 +195,17 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 - `next-version/lib/constants.ts` — API endpoint constants
 - `next-version/lib/flask-client.ts` — `fetchWithTokenRefresh` utility used by all authenticated API routes; `fetchFlaskRaw` + `withRefreshedToken` for routes whose answer is not JSON (cover images)
 - `next-version/lib/proxy-headers.ts` — relays the caller's address to Flask under the shared secret
-- `next-version/lib/cover-sources.ts` — fetches cover images from
-  covers.openlibrary.org and books.google.com, the one outbound call not made
-  by Flask, for the cover routes, which are the Next.js routes that are not
-  thin proxies. The upstream URL is built from the id alone, so a request can
-  only reach those two hosts; Google's non-JPEG "image not available"
+- `next-version/lib/cover-sources.ts` — fetches cover images from the
+  Calibre content server (`CALIBRE_URL`, `/get/thumb`), covers.openlibrary.org
+  and books.google.com, the one outbound call not made by Flask, for the cover
+  routes, which are the Next.js routes that are not thin proxies. The upstream
+  URL is built from the id alone, so a request can only reach those hosts; Google's non-JPEG "image not available"
   placeholder counts as a missing cover. Cover images are **stored in MySQL**
   (`book_covers`, migration 017: one row per book and size, cascading from
   `books`, each named by its `cover_key`, the same key `coverKey` in
-  `lib/cover-url.ts` and `_cover_key` in `routes/books.py` give: the Open
-  Library cover id, which wins, else `g-<volume id>`; size `U` is the user's
+  `lib/cover-url.ts` and `_cover_key` in `routes/books.py` give:
+  `c-<calibre id>`, which wins, else the Open Library cover id, else
+  `g-<volume id>`; size `U` is the user's
   upload). `/api/books/<id>/covers/<key>-<size>.jpg` asks Flask for the stored
   image and, on a 404, fetches it from the source and `PUT`s it to Flask to
   keep, so a source is asked once per book and size. Flask serves an image
@@ -227,8 +232,8 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
     cover images, never the books. A shelved book's cover loads from
     `/api/books/<id>/covers/…` (`bookCoverUrl` in `lib/cover-url.ts`; pass the
     book to `Cover`), a search hit's from `/api/books/covers/<key>-<S|M|L>.jpg`
-    (`coverKey` and `coverUrl`; pass `cover`), never from Open Library or
-    Google directly; search goes through Flask. A user's own cover is resized
+    (`coverKey` and `coverUrl`; pass `cover`), never from Calibre, Open
+    Library or Google directly; search goes through Flask. A user's own cover is resized
     and re-encoded to JPEG in the browser (`lib/resize-cover.ts`) before
     upload, so Flask needs no imaging library. The shelf's parts are in
     `components/books/`: series come from titles (`series.ts`, pure and
