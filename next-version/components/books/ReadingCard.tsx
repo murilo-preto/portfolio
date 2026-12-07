@@ -1,12 +1,10 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Check } from "lucide-react";
 import type { Book } from "@/lib/types";
-import { COVER_LIFT, activateOnKey, bookDates, coverLayoutId } from "./BookCard";
-import { Cover } from "./Cover";
+import { COVER_LIFT, ShelfCover, activateOnKey, bookDates } from "./BookCard";
 import { seriesOf } from "./series";
-import { CalibreBadge, GHOST_BUTTON_CLASS } from "./ui";
+import { GHOST_BUTTON_CLASS } from "./ui";
 
 /**
  * A book in progress, given more room than the shelf grid: the cover beside
@@ -44,10 +42,7 @@ export function ReadingCard({
           aria-label={`${book.title}${book.authors ? `, by ${book.authors}` : ""}`}
           className={`relative aspect-[2/3] rounded-md overflow-hidden origin-left cursor-pointer outline-none ${COVER_LIFT}`}
         >
-          <motion.div layoutId={coverLayoutId(book.id)} className="relative w-full h-full">
-            <Cover book={book} title={book.title} authors={book.authors} size="M" />
-            {book.calibre_id != null && <CalibreBadge small />}
-          </motion.div>
+          <ShelfCover book={book} smallBadge />
           <div className="pointer-events-none absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
         </div>
       </div>

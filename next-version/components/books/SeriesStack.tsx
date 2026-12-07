@@ -18,17 +18,17 @@ const GAPPED = 24;
 const RISE = [92, 100, 84, 96, 88, 100, 90, 82];
 
 /**
- * A series on the shelf, as a slipcase two grid columns wide: a case in the
- * series' own colour with its name printed on the front, and the tops of the
- * books standing in it. Hovering draws the books up a little, one after
+ * A series on the shelf, as a slipcase two grid columns wide: a low black
+ * case with the series' name printed on the front, and the books standing in
+ * it, most of their covers showing above it. Hovering draws the books up a little, one after
  * another; clicking opens the series' panel.
  *
- * The case's colour is a chart slot picked from the series name, so it is
- * the same on every visit and defined for every theme and dark style, with
- * `--chart-on` for the lettering.
+ * The case is black in every theme and dark style, with a faint light edge so
+ * it still separates from a dark page.
  *
- * Under it, a bar with a segment per book of the whole series, from every
- * shelf: filled for read, half for reading, empty for want to read.
+ * Along the foot of the case, a bar with a segment per book of the whole
+ * series, from every shelf: filled for read, half for reading, empty for want
+ * to read.
  *
  * The box is as tall as a single cover in the next column. An invisible
  * spacer, one column wide and shaped like a cover, sets that height, so the
@@ -51,7 +51,6 @@ export function SeriesStack({
 }) {
   const shown = books.slice(0, SHOWN);
   const authors = [...new Set(books.map((b) => b.authors).filter(Boolean))].join(", ");
-  const slot = paletteSlot(name);
   const progress = seriesProgress(series);
   const summary =
     progress.read === progress.total
@@ -82,7 +81,7 @@ export function SeriesStack({
           >
             {/* The tops of the books, standing in the case. They reach down
                 behind its front, so lifting them never shows a gap. */}
-            <span className="absolute inset-x-[9%] top-[5%] bottom-[50%] flex items-end gap-[2px]">
+            <span className="absolute inset-x-[9%] top-[4%] bottom-[30%] flex items-end gap-[2px]">
               {shown.map((book, i) => (
                 <BookTop key={book.id} book={book} rise={RISE[i % RISE.length]} delay={i * 40} />
               ))}
@@ -91,41 +90,40 @@ export function SeriesStack({
             {/* The case's front: a printed panel with an inset rule. */}
             <span
               className={
-                "absolute inset-x-[4%] bottom-0 h-[64%] rounded-t-md rounded-b-sm p-[3.5cqh] " +
-                "border border-black/20 " +
-                "shadow-[0_-4px_12px_rgb(0_0_0/0.25),inset_0_1px_0_rgb(255_255_255/0.2),inset_-6px_0_0_rgb(0_0_0/0.12)]"
+                "absolute inset-x-[4%] bottom-0 h-[40%] rounded-t-md rounded-b-sm p-[3cqh] " +
+                "bg-[#111] text-white border border-white/12 " +
+                "shadow-[0_-6px_14px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.14),inset_-6px_0_0_rgb(0_0_0/0.35)]"
               }
-              style={{ background: `var(--chart-${slot})`, color: "var(--chart-on)" }}
             >
-              <span className="flex h-full flex-col items-center justify-center gap-[3cqh] rounded-[3px] border border-current/35 px-[6%] text-center">
-                <span className="font-serif font-semibold leading-[1.05] tracking-tight line-clamp-2 break-words text-[clamp(0.8rem,12cqh,1.6rem)]">
-                  {name}
+              <span className="flex h-full flex-col rounded-[3px] border border-white/25 px-[6%] pt-[2cqh] pb-[3cqh] text-center">
+                <span className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[1.5cqh]">
+                  <span className="font-serif font-semibold leading-[1.05] tracking-tight line-clamp-2 break-words text-[clamp(0.75rem,9cqh,1.35rem)]">
+                    {name}
+                  </span>
+                  <span className="text-white/70 uppercase tracking-[0.12em] truncate max-w-full text-[clamp(0.55rem,4.5cqh,0.68rem)]">
+                    {books.length} books
+                  </span>
                 </span>
-                <span className="h-px w-[12%] bg-current opacity-50" />
-                <span className="opacity-85 truncate max-w-full text-[clamp(0.6rem,5.5cqh,0.75rem)]">
-                  {books.length} books
+                {/* Progress through the whole series, along the foot of the case. */}
+                <span
+                  className={`flex h-[max(4px,1.8cqh)] shrink-0 overflow-hidden rounded-full ${
+                    series.length <= GAPPED ? "gap-[2px]" : ""
+                  }`}
+                >
+                  {series.map((book) => (
+                    <span
+                      key={book.id}
+                      className={`flex-1 ${series.length <= GAPPED ? "rounded-[2px]" : ""}`}
+                      style={{ background: SEGMENT[book.status] }}
+                    />
+                  ))}
                 </span>
               </span>
             </span>
           </span>
         </span>
 
-        <span
-          className={`mt-2.5 mx-[8%] flex h-1.5 overflow-hidden rounded-full ${
-            series.length <= GAPPED ? "gap-[2px]" : ""
-          }`}
-          aria-hidden="true"
-        >
-          {series.map((book) => (
-            <span
-              key={book.id}
-              className={`flex-1 ${series.length <= GAPPED ? "rounded-[2px]" : ""}`}
-              style={{ background: SEGMENT[book.status](slot) }}
-            />
-          ))}
-        </span>
-
-        <span className="block mt-2 px-0.5">
+        <span className="block mt-2.5 px-0.5">
           <span className="block text-sm font-medium leading-snug line-clamp-2">{name}</span>
           <span className="block text-xs text-muted truncate mt-0.5">
             {summary}
@@ -137,12 +135,11 @@ export function SeriesStack({
   );
 }
 
-/** A progress segment's fill, in the series' own colour. */
-const SEGMENT: Record<Book["status"], (slot: number) => string> = {
-  read: (slot) => `var(--chart-${slot})`,
-  reading: (slot) =>
-    `linear-gradient(90deg, var(--chart-${slot}) 50%, var(--surface-hover) 50%)`,
-  want: () => "var(--surface-hover)",
+/** A progress segment's fill on the black case: white, half of it for a book in progress. */
+const SEGMENT: Record<Book["status"], string> = {
+  read: "rgb(255 255 255 / 0.9)",
+  reading: "linear-gradient(90deg, rgb(255 255 255 / 0.9) 50%, rgb(255 255 255 / 0.18) 50%)",
+  want: "rgb(255 255 255 / 0.18)",
 };
 
 /**
@@ -159,8 +156,8 @@ function BookTop({ book, rise, delay }: { book: Book; rise: number; delay: numbe
         "relative block min-w-0 flex-1 overflow-hidden rounded-t-[3px] " +
         "shadow-[inset_-2px_0_0_rgb(0_0_0/0.2),inset_0_1px_0_rgb(255_255_255/0.25)] " +
         "transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)] " +
-        "motion-safe:group-hover:-translate-y-[14%] " +
-        "motion-safe:group-has-[:focus-visible]:-translate-y-[14%]"
+        "motion-safe:group-hover:-translate-y-[7%] " +
+        "motion-safe:group-has-[:focus-visible]:-translate-y-[7%]"
       }
       style={{
         height: `${rise}%`,

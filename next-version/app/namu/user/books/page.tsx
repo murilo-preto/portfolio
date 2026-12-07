@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig } from "framer-motion";
 import { Loader2, Search, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { BookCard } from "@/components/books/BookCard";
+import { BookCard, OpenBookContext } from "@/components/books/BookCard";
 import { BookDetail } from "@/components/books/BookDetail";
 import { BookForm } from "@/components/books/BookForm";
 import { Cover } from "@/components/books/Cover";
@@ -727,6 +727,7 @@ export default function BooksPage() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <OpenBookContext.Provider value={detail?.id ?? null}>
       <LayoutGroup>
         <main className="flex-1 px-4 py-6 md:px-6 md:py-8 max-w-5xl mx-auto space-y-8 text-primary">
           <header className="space-y-5">
@@ -1021,6 +1022,7 @@ export default function BooksPage() {
 
         <Toast message={toast} onDismiss={() => setToast(null)} />
       </LayoutGroup>
+      </OpenBookContext.Provider>
     </MotionConfig>
   );
 }

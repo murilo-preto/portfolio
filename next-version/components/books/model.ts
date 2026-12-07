@@ -127,11 +127,18 @@ export async function readError(res: Response, fallback: string): Promise<string
   }
 }
 
-export function formatDate(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+/** Year and 1-based month of a YYYY-MM-DD, or null when it isn't one. */
+export function monthOf(iso: string): { year: number; month: number } | null {
+  const match = /^(\d{4})-(\d{2})/.exec(iso);
+  return match ? { year: Number(match[1]), month: Number(match[2]) } : null;
+}
+
+/** Reading dates are kept to the month: "Mar 2025". */
+export function formatMonth(iso: string): string {
+  const parsed = monthOf(iso);
+  if (!parsed) return iso;
+  return new Date(parsed.year, parsed.month - 1, 1).toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
-    day: "numeric",
   });
 }

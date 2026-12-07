@@ -1,6 +1,12 @@
+"use client";
+
 // Shared styling for the bookshelf's controls.
 
 import { BookCheck } from "lucide-react";
+import { useId } from "react";
+import { motion } from "framer-motion";
+import type { BookStatus } from "@/lib/types";
+import { SECTIONS, STATUS_LABELS } from "./model";
 
 export const INPUT_CLASS =
   "px-3 py-2 rounded-lg border border-strong bg-surface-raised text-sm " +
@@ -55,5 +61,55 @@ export function Field({
       {label}
       {children}
     </label>
+  );
+}
+
+/** Which shelf the book is on, as three segments; the current one is filled. */
+export function ShelfSwitch({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: BookStatus;
+  disabled?: boolean;
+  onChange: (status: BookStatus) => void;
+}) {
+  // Each switch slides its own pill: the detail panel's and the form's must not
+  // trade one between them.
+  const pillId = `shelf-pill-${useId()}`;
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Shelf"
+      className="inline-flex rounded-lg border border-default bg-surface-inset p-0.5"
+    >
+      {SECTIONS.map((s) => {
+        const active = s.status === value;
+        return (
+          <button
+            key={s.status}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            onClick={() => !active && onChange(s.status)}
+            className={
+              "relative px-3 py-1 rounded-md text-xs font-medium transition-colors disabled:opacity-50 " +
+              (active ? "text-invert-fg" : "text-muted hover:text-primary hover:bg-surface-hover")
+            }
+          >
+            {active && (
+              <motion.span
+                layoutId={pillId}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-md bg-invert shadow-sm"
+                transition={{ type: "spring", stiffness: 500, damping: 38 }}
+              />
+            )}
+            <span className="relative">{STATUS_LABELS[s.status]}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

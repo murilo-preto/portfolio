@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   BookCheck,
   BookOpen,
@@ -19,56 +19,15 @@ import type { Book, BookStatus } from "@/lib/types";
 import { coverLayoutId } from "./BookCard";
 import { BookForm } from "./BookForm";
 import { Cover } from "./Cover";
-import { SECTIONS, STATUS_LABELS, formFromBook, formatDate, type FormValues } from "./model";
+import { formFromBook, formatMonth, type FormValues } from "./model";
 import { seriesOf } from "./series";
-import { GHOST_BUTTON_CLASS, IN_CALIBRE } from "./ui";
+import { GHOST_BUTTON_CLASS, IN_CALIBRE, ShelfSwitch } from "./ui";
 
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
       <dt className="text-[0.7rem] uppercase tracking-wide text-dim">{label}</dt>
       <dd className="text-sm mt-0.5">{value}</dd>
-    </div>
-  );
-}
-
-/** Which shelf the book is on, as three segments; the current one is filled. */
-function ShelfSwitch({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: BookStatus;
-  disabled: boolean;
-  onChange: (status: BookStatus) => void;
-}) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label="Shelf"
-      className="inline-flex rounded-lg border border-default bg-surface-inset p-0.5"
-    >
-      {SECTIONS.map((s) => {
-        const active = s.status === value;
-        return (
-          <button
-            key={s.status}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            disabled={disabled}
-            onClick={() => !active && onChange(s.status)}
-            className={
-              "px-3 py-1 rounded-md text-xs font-medium transition-colors disabled:opacity-50 " +
-              (active
-                ? "bg-invert text-invert-fg shadow-sm"
-                : "text-muted hover:text-primary hover:bg-surface-hover")
-            }
-          >
-            {STATUS_LABELS[s.status]}
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -179,25 +138,28 @@ export function BookDetail({
 
       <motion.div
         layoutId={coverLayoutId(book.id)}
-        className="w-40 sm:w-full mx-auto rounded-lg shadow-[0_18px_40px_-12px_rgb(0_0_0/0.5)] overflow-hidden"
+        className="w-40 sm:w-full mx-auto self-start rounded-lg shadow-[0_18px_40px_-12px_rgb(0_0_0/0.5)] overflow-hidden"
       >
         <Cover book={book} title={book.title} authors={book.authors} size="L" />
       </motion.div>
 
+      {/* Viewing and editing cross-fade, as does stepping to another book. */}
+      <AnimatePresence mode="wait">
       <motion.div
-        key={book.id}
+        key={`${book.id}-${editing ? "edit" : "view"}`}
         className="min-w-0 space-y-5 sm:pt-6"
         initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.12, duration: 0.3 }}
+        animate={{ opacity: 1, y: 0, transition: { delay: 0.12, duration: 0.3 } }}
+        exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
       >
         {editing ? (
           <>
-            <h2 className="text-lg font-semibold pr-8">Edit book</h2>
+            <h2 className="text-xs uppercase tracking-wider text-muted pr-8">Editing</h2>
             <BookForm
               key={book.id}
               initial={formFromBook(book)}
               submitLabel="Save"
+              showCover={false}
               onSubmit={onSave}
               onCancel={onCancelEdit}
             />
@@ -240,9 +202,9 @@ export function BookDetail({
                 <Fact label="Published" value={book.published_year} />
               )}
               {book.pages != null && <Fact label="Pages" value={book.pages} />}
-              {book.started_on && <Fact label="Started" value={formatDate(book.started_on)} />}
+              {book.started_on && <Fact label="Started" value={formatMonth(book.started_on)} />}
               {book.finished_on && (
-                <Fact label="Finished" value={formatDate(book.finished_on)} />
+                <Fact label="Finished" value={formatMonth(book.finished_on)} />
               )}
               {book.isbn && (
                 <Fact label="ISBN" value={<span className="font-mono">{book.isbn}</span>} />
@@ -318,6 +280,7 @@ export function BookDetail({
           </>
         )}
       </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

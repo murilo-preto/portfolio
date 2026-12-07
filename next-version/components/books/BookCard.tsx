@@ -1,14 +1,40 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import { motion } from "framer-motion";
 import type { Book } from "@/lib/types";
 import { Cover } from "./Cover";
-import { formatDate } from "./model";
+import { formatMonth } from "./model";
 import { seriesOf } from "./series";
 import { CalibreBadge } from "./ui";
 
 /** The shared-layout id that lets a cover grow from the shelf into its panel. */
 export const coverLayoutId = (bookId: number) => `book-cover-${bookId}`;
+
+/** The book whose panel is open, if any: its shelf copies stay hidden meanwhile. */
+export const OpenBookContext = createContext<number | null>(null);
+
+/**
+ * A cover on the shelf, the shared-layout partner of the one in the book's
+ * panel. While that panel is open this copy is held at opacity 0 by a plain
+ * wrapper, out of framer-motion's reach. framer hides it too, but whenever the
+ * panel's layout changes (editing, the shelf switch, the month picker) it
+ * re-measures the pair and lets this copy show at its shelf position for a
+ * few frames: a flicker. Once the panel closes the wrapper lets go and the
+ * cover flies home as before.
+ */
+export function ShelfCover({ book, smallBadge = false }: { book: Book; smallBadge?: boolean }) {
+  const opened = useContext(OpenBookContext) === book.id;
+  return (
+    <div className={`w-full h-full ${opened ? "opacity-0" : ""}`}>
+      <motion.div layoutId={coverLayoutId(book.id)} className="relative w-full h-full">
+        <Cover book={book} title={book.title} authors={book.authors} size="M" />
+        {/* Inside the moving cover, so it leaves with it when the panel opens. */}
+        {book.calibre_id != null && <CalibreBadge small={smallBadge} />}
+      </motion.div>
+    </div>
+  );
+}
 
 /** The detail layer's entrance. */
 const REVEAL =
@@ -29,10 +55,10 @@ export const COVER_LIFT =
 
 export function bookDates(book: Book): string | null {
   if (book.status === "read" && book.finished_on) {
-    return `Finished ${formatDate(book.finished_on)}`;
+    return `Finished ${formatMonth(book.finished_on)}`;
   }
   if (book.status === "reading" && book.started_on) {
-    return `Reading since ${formatDate(book.started_on)}`;
+    return `Reading since ${formatMonth(book.started_on)}`;
   }
   return null;
 }
@@ -71,7 +97,7 @@ export function BookCard({
   book: Book;
   index: number;
   onOpen: () => void;
-  /** Shown in its series' panel, where the series name would only repeat. */
+  /** Shown in its series' panel, where the series name and the author would only repeat. */
   inSeries?: boolean;
   /** "div" when the caller supplies the list item around it. */
   as?: "li" | "div";
@@ -95,11 +121,7 @@ export function BookCard({
         className="block cursor-pointer outline-none"
       >
         <div className={`relative aspect-[2/3] rounded-md overflow-hidden origin-left ${COVER_LIFT}`}>
-          <motion.div layoutId={coverLayoutId(book.id)} className="relative w-full h-full">
-            <Cover book={book} title={book.title} authors={book.authors} size="M" />
-            {/* Inside the moving cover, so it leaves with it when the panel opens. */}
-            {book.calibre_id != null && <CalibreBadge />}
-          </motion.div>
+          <ShelfCover book={book} />
 
           {/* The spine: a soft fold along the left edge, as on a real cover. */}
           <div className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/30 via-white/10 to-transparent" />
@@ -137,7 +159,9 @@ export function BookCard({
           <p className="text-sm font-medium leading-snug line-clamp-2">
             {captionTitle(book, inSeries)}
           </p>
-          {book.authors && <p className="text-xs text-muted truncate mt-0.5">{book.authors}</p>}
+          {book.authors && !inSeries && (
+            <p className="text-xs text-muted truncate mt-0.5">{book.authors}</p>
+          )}
         </div>
       </div>
     </Tag>
