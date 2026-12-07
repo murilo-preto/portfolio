@@ -7,12 +7,14 @@ export const SECTIONS: { status: BookStatus; title: string; empty: string }[] = 
   { status: "reading", title: "Reading", empty: "Nothing in progress" },
   { status: "read", title: "Read", empty: "No finished books yet" },
   { status: "want", title: "Want to read", empty: "Nothing on the wish list" },
+  { status: "on_hold", title: "On hold", empty: "Nothing put down" },
 ];
 
 export const STATUS_LABELS: Record<BookStatus, string> = {
   reading: "Reading",
   read: "Read",
   want: "Want to read",
+  on_hold: "On hold",
 };
 
 export type FormValues = {
@@ -104,6 +106,8 @@ export function statusChangeBody(book: Book, status: BookStatus) {
   if (status === "reading") {
     return { status, started_on: book.started_on ?? today(), finished_on: null };
   }
+  // Put down: when it was started still holds, a finish doesn't.
+  if (status === "on_hold") return { status, finished_on: null };
   return { status, finished_on: book.finished_on ?? today() };
 }
 

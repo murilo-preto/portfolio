@@ -60,6 +60,9 @@ export function bookDates(book: Book): string | null {
   if (book.status === "reading" && book.started_on) {
     return `Reading since ${formatMonth(book.started_on)}`;
   }
+  if (book.status === "on_hold" && book.started_on) {
+    return `Started ${formatMonth(book.started_on)}`;
+  }
   return null;
 }
 

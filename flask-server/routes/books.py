@@ -1,4 +1,5 @@
-"""The bookshelf: books a user has read, is reading or wants to read.
+"""The bookshelf: books a user has read, is reading, wants to read or has put
+on hold (paused or dropped).
 
 Metadata and cover images, never the books themselves. A book usually starts as a search
 hit (GET /books/search, through book_lookup.py: Open Library first, then other
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 books_bp = Blueprint("books", __name__)
 
-STATUSES = ("want", "reading", "read")
+STATUSES = ("want", "reading", "read", "on_hold")
 DEFAULT_STATUS = "read"
 
 MAX_TITLE_LENGTH = 255
@@ -83,10 +84,11 @@ _COLUMNS = """
     finished_on, created_at
 """
 
-# Reading first, then what is done (newest finish first), then the wish list.
-# MySQL sorts NULL last under DESC, so finished books without a date trail.
+# Reading first, then what is done (newest finish first), then the wish list,
+# then what was put down. MySQL sorts NULL last under DESC, so finished books
+# without a date trail.
 _ORDER = (
-    "FIELD(status, 'reading', 'read', 'want'), finished_on DESC, "
+    "FIELD(status, 'reading', 'read', 'want', 'on_hold'), finished_on DESC, "
     "created_at DESC, id DESC"
 )
 
@@ -264,6 +266,8 @@ def _check_dates(book):
         return "A book you want to read cannot have reading dates"
     if book["status"] == "reading" and finished:
         return "A book you are reading cannot have a finished date"
+    if book["status"] == "on_hold" and finished:
+        return "A book on hold cannot have a finished date"
     if started and finished and finished < started:
         return "finished_on cannot be before started_on"
     return None
@@ -343,7 +347,8 @@ def create_book():
                                                a book Open Library has no cover for
         "calibre_id": int | null,              the book's id in the user's
                                                Calibre library; its cover wins
-        "status": "want" | "reading" | "read", default "read"
+        "status": "want" | "reading" | "read" | "on_hold", default "read"
+                                               on_hold: paused or dropped
         "started_on": "YYYY-MM-DD" | null,     not for "want"
         "finished_on": "YYYY-MM-DD" | null     "read" only, not before started_on
     }

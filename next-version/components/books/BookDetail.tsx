@@ -32,10 +32,12 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-/** The next step for a book: finish what's in progress, start what's wished for. */
+/** The next step for a book: finish what's in progress, start what's wished
+ *  for, pick up what was put down. */
 const QUICK_ACTION: Partial<Record<BookStatus, { to: BookStatus; label: string; icon: typeof Check }>> = {
   reading: { to: "read", label: "Mark finished", icon: Check },
   want: { to: "reading", label: "Start reading", icon: BookOpen },
+  on_hold: { to: "reading", label: "Resume reading", icon: BookOpen },
 };
 
 /** Typing in a field owns the arrow keys. */

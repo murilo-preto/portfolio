@@ -163,16 +163,23 @@ class TestCreate:
         _book(client, alice, title="Dune", ol_work_key="OL893415W")
         _book(client, bob, title="Dune", ol_work_key="OL893415W")
 
-    def test_the_listing_orders_reading_then_read_newest_first_then_wanted(
+    def test_the_listing_orders_reading_then_read_newest_first_then_wanted_then_on_hold(
         self, client, alice
     ):
+        _book(client, alice, title="Paused", status="on_hold")
         _book(client, alice, title="Wanted", status="want")
         _book(client, alice, title="Old read", finished_on="2025-01-01")
         _book(client, alice, title="Reading", status="reading")
         _book(client, alice, title="New read", finished_on="2026-01-01")
 
         titles = [b["title"] for b in _listing(client, alice)]
-        assert titles == ["Reading", "New read", "Old read", "Wanted"]
+        assert titles == ["Reading", "New read", "Old read", "Wanted", "Paused"]
+
+    def test_a_book_on_hold_keeps_the_date_it_was_started(self, client, alice):
+        book = _book(client, alice, title="x", status="on_hold", started_on="2026-01-01")
+        assert book["status"] == "on_hold"
+        assert book["started_on"] == "2026-01-01"
+        assert book["finished_on"] is None
 
 
 # ─── Validation ───────────────────────────────────────────────────────────────
@@ -221,6 +228,8 @@ class TestValidation:
         {"status": "want", "started_on": "2026-01-01"},
         {"status": "want", "finished_on": "2026-01-01"},
         {"status": "reading", "finished_on": "2026-01-01"},
+        {"status": "on_hold", "finished_on": "2026-01-01"},
+        {"status": "shelved"},
         {"started_on": "2026-02-01", "finished_on": "2026-01-01"},
     ])
     def test_dates_that_contradict_the_status_are_refused(self, client, alice, body):
@@ -275,6 +284,34 @@ class TestUpdate:
         )
         assert response.status_code == 200
         assert response.get_json()["book"]["status"] == "want"
+
+    def test_putting_a_book_on_hold_keeps_its_start_and_resuming_it_too(
+        self, client, alice
+    ):
+        book = _book(client, alice, title="x", status="reading", started_on="2026-01-01")
+
+        held = client.patch(
+            f"/books/{book['id']}", headers=alice[1], json={"status": "on_hold"}
+        )
+        assert held.status_code == 200
+        assert held.get_json()["book"]["status"] == "on_hold"
+        assert held.get_json()["book"]["started_on"] == "2026-01-01"
+
+        resumed = client.patch(
+            f"/books/{book['id']}", headers=alice[1], json={"status": "reading"}
+        ).get_json()["book"]
+        assert (resumed["status"], resumed["started_on"]) == ("reading", "2026-01-01")
+
+    def test_moving_a_finished_book_on_hold_keeping_its_finish_is_refused(
+        self, client, alice
+    ):
+        book = _book(client, alice, **EARTHSEA)
+
+        response = client.patch(
+            f"/books/{book['id']}", headers=alice[1], json={"status": "on_hold"}
+        )
+        assert response.status_code == 400
+        assert "on hold" in response.get_json()["error"]
 
     def test_a_new_start_after_the_stored_finish_is_refused(self, client, alice):
         book = _book(client, alice, **EARTHSEA)
@@ -790,9 +827,10 @@ class TestGoodreadsParse:
             _goodreads_row("B", shelf="currently-reading"),
             _goodreads_row("C", shelf="to-read"),
             _goodreads_row("D", shelf="abandoned"),
+            _goodreads_row("E", shelf="favourites"),
         ))
         assert [e or b["status"] for _, b, e in rows] == [
-            "read", "reading", "want", 'Unknown shelf "abandoned"',
+            "read", "reading", "want", "on_hold", 'Unknown shelf "favourites"',
         ]
         # Only a read book carries a date read.
         assert "finished_on" not in rows[1][1] and "finished_on" not in rows[2][1]
@@ -872,7 +910,7 @@ class TestGoodreadsImport:
         result = self._import(client, alice, _goodreads_csv(
             _goodreads_row("Good"),
             _goodreads_row("", author="Nobody"),
-            _goodreads_row("Custom", shelf="did-not-finish"),
+            _goodreads_row("Custom", shelf="favourites"),
         )).get_json()
 
         assert result["imported"] == 1

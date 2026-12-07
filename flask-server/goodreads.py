@@ -23,9 +23,22 @@ from openlibrary import isbn_in
 
 REQUIRED_COLUMNS = ("Title", "Author", "Exclusive Shelf")
 
-# Goodreads' three built-in exclusive shelves. A custom exclusive shelf has no
-# counterpart here, so its rows are reported rather than guessed at.
-SHELVES = {"read": "read", "currently-reading": "reading", "to-read": "want"}
+# Goodreads' three built-in exclusive shelves, and the names people commonly
+# give a custom exclusive shelf for books they put down, which land on hold.
+# Any other custom shelf has no counterpart here, so its rows are reported
+# rather than guessed at.
+SHELVES = {
+    "read": "read",
+    "currently-reading": "reading",
+    "to-read": "want",
+    **{
+        name: "on_hold"
+        for name in (
+            "on-hold", "paused", "dnf", "did-not-finish", "abandoned",
+            "dropped", "unfinished", "gave-up", "stopped-reading",
+        )
+    },
+}
 
 
 class NotAGoodreadsExport(ValueError):

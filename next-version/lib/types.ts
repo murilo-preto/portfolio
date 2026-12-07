@@ -144,7 +144,8 @@ export interface ErrorResponse {
 }
 
 /** Where a book sits on the shelf. */
-export type BookStatus = "want" | "reading" | "read";
+/** "on_hold": put down, paused for now or dropped. */
+export type BookStatus = "want" | "reading" | "read" | "on_hold";
 
 /** A book on the user's shelf: its metadata, never the book itself. */
 export interface Book {

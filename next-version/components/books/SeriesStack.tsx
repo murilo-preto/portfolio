@@ -27,8 +27,8 @@ const RISE = [92, 100, 84, 96, 88, 100, 90, 82];
  * it still separates from a dark page.
  *
  * Along the foot of the case, a bar with a segment per book of the whole
- * series, from every shelf: filled for read, half for reading, empty for want
- * to read.
+ * series, from every shelf: filled for read, half for reading, hatched for on
+ * hold, empty for want to read.
  *
  * The box is as tall as a single cover in the next column. An invisible
  * spacer, one column wide and shaped like a cover, sets that height, so the
@@ -140,6 +140,9 @@ const SEGMENT: Record<Book["status"], string> = {
   read: "rgb(255 255 255 / 0.9)",
   reading: "linear-gradient(90deg, rgb(255 255 255 / 0.9) 50%, rgb(255 255 255 / 0.18) 50%)",
   want: "rgb(255 255 255 / 0.18)",
+  // Hatched: started, then put down.
+  on_hold:
+    "repeating-linear-gradient(135deg, rgb(255 255 255 / 0.6) 0 2px, rgb(255 255 255 / 0.18) 2px 4px)",
 };
 
 /**

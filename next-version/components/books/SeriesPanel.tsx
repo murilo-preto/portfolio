@@ -10,6 +10,7 @@ import { seriesOf } from "./series";
 const TONE: Record<BookStatus, { dot: string; bar: string; label: string }> = {
   read: { dot: "bg-success-solid text-success-on", bar: "bg-success-solid", label: "read" },
   reading: { dot: "bg-info-solid text-info-on", bar: "bg-info-solid", label: "reading" },
+  on_hold: { dot: "bg-warning-solid text-warning-on", bar: "bg-warning-solid", label: "on hold" },
   want: {
     dot: "border border-strong bg-surface text-muted",
     bar: "bg-surface-hover",
@@ -17,12 +18,13 @@ const TONE: Record<BookStatus, { dot: string; bar: string; label: string }> = {
   },
 };
 
-const ORDER: BookStatus[] = ["read", "reading", "want"];
+const ORDER: BookStatus[] = ["read", "reading", "on_hold", "want"];
 
 function statusLine(book: Book): string {
   if (book.status === "read") {
     return book.finished_on ? `Read ${formatMonth(book.finished_on)}` : "Read";
   }
+  if (book.status === "on_hold") return "On hold";
   return book.status === "reading" ? "Reading now" : "Want to read";
 }
 
