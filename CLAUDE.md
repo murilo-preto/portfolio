@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **943 Python tests and 158
+integration, e2e — against the full stack. Expect **943 Python tests and 173
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -221,6 +221,15 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 
 ### Frontend structure
 - `app/(main)/` — public-facing portfolio pages (home, CV)
+- `app/tarot/` — "Caderno de Tarot", a tarot study section in pt-BR: reading
+  simulator (`/tarot`) and card library (`/tarot/biblioteca`, one static page
+  per card). Its **own root layout** with its own stylesheet (`tarot.css`, the
+  Dark Academia palette as Tailwind tokens), so none of the portfolio's theme
+  rules below apply there, and nothing of theirs reaches it. No login, no
+  Flask, nothing stored: the 78 cards are data in `lib/tarot/cards/`, the
+  spreads in `lib/tarot/layouts.ts` (data, with grid coordinates, so a new
+  spread is a new entry), the shuffle in `lib/tarot/draw.ts`. Card faces size
+  everything in container units (`cqw`), so one component serves every size
 - `app/namu/` — authenticated time management app
   - `user/entries/` — time tracking
   - `user/finance/` — expense tracking

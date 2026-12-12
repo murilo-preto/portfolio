@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Caderno de Tarot — "Escrivaninha à Luz de Vela"
+   ─────────────────────────────────────────────────────────────────────────
+   /tarot is its own root layout, so this sheet replaces globals.css there
+   rather than adding to it: no portfolio surfaces, no light/dark switch. The
+   palette is the spec's, named for what it is on the desk.
+   ───────────────────────────────────────────────────────────────────────── */
+@theme inline {
+  --color-ink: #140f0b;          /* main background, brown-black */
+  --color-leather: #2b1e15;      /* card backs */
+  --color-leather-deep: #1e150e;
+  --color-parchment: #e9ddc3;    /* detail panel, and text on dark */
+  --color-parchment-aged: #e6d8bb; /* card fronts */
+  --color-parchment-inset: #dccdae;
+  --color-sepia: #2a1f17;        /* text on parchment */
+  --color-sepia-soft: #5a4130;
+  --color-sepia-label: #6b5240;
+  --color-sand: #a8977c;         /* secondary text on dark */
+  --color-line: #4a3828;         /* borders and rules on dark */
+  --color-line-paper: #c4af8a;   /* rules on parchment */
+  --color-frame: #8c6e46;        /* engraved frames */
+  --color-brass: #b8925a;
+  --color-gold: #d9b77e;
+  --color-wine: #6e2430;
+
+  --font-display: var(--font-cormorant), Georgia, serif;
+  --font-body: var(--font-eb-garamond), Georgia, serif;
+}
+
+html {
+  background: var(--color-ink);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(226, 160, 80, 0.16), rgba(20, 15, 11, 0) 70%)
+      no-repeat,
+    var(--color-ink);
+  color: var(--color-parchment);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(217, 183, 126, 0.35);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 3px;
+}
+
+/* Small caps with spacing, for positions, arcana and suit. */
+.label {
+  font-size: 0.8125rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+/* A faint grain over parchment: turbulence noise, warm-tinted, very low. */
+.paper {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.12 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ── Card flip ─────────────────────────────────────────────────────────── */
+.flip {
+  perspective: 1400px;
+}
+.flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 750ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.flip-inner[data-revealed="true"] {
+  transform: rotateY(180deg);
+}
+.flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip-front {
+  transform: rotateY(180deg);
+}
+
+/* Cards arriving on the table. */
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+.deal {
+  animation: deal 450ms ease-out both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.rise {
+  animation: rise 350ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-inner {
+    transition: opacity 200ms linear;
+  }
+  /* Without the turn, swap faces instead of rotating through them. */
+  .flip-inner[data-revealed="true"] {
+    transform: none;
+  }
+  .flip-inner[data-revealed="true"] .flip-back {
+    visibility: hidden;
+  }
+  .flip-front {
+    transform: none;
+  }
+  .flip-inner:not([data-revealed="true"]) .flip-front {
+    visibility: hidden;
+  }
+  .deal,
+  .rise {
+    animation: none;
+  }
+  .sheet {
+    transition: none !important;
+  }
+}
