@@ -108,6 +108,16 @@
   --label-tracking: 0.2em;
 }
 
+/* A card's shadow. On the dark desk it is cast from the candle above and
+   falls long; a card lying on paper (.on-paper) sits flat, and its shadow is
+   only the thin edge of a card on a page. */
+:root {
+  --card-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+.on-paper {
+  --card-shadow: 0 1px 1.5px rgba(42, 31, 23, 0.28), 0 2px 6px -1px rgba(42, 31, 23, 0.16);
+}
+
 html {
   background: var(--color-ink);
   color-scheme: dark;
@@ -185,6 +195,21 @@ body {
   border: 1px solid rgba(184, 146, 90, 0.22);
   border-radius: 10px;
   pointer-events: none;
+}
+
+/* An index card's ruling: one rule per row of a list, each row a line
+   tall, so the entries sit on the lines as if typed there. */
+.ruled {
+  --rule: 2.125rem;
+  grid-auto-rows: var(--rule);
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0 calc(var(--rule) - 1px),
+    var(--color-line-paper) calc(var(--rule) - 1px) var(--rule)
+  );
+}
+.ruled :is(dt, dd) {
+  line-height: var(--rule);
 }
 
 /* ── Card flip ─────────────────────────────────────────────────────────── */

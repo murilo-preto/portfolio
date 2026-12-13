@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { DECK, cardNumeral, filterCards, getCard, normalizeSearch, toRoman } from "@/lib/tarot/deck";
+import {
+  DECK,
+  SUIT_ELEMENT,
+  cardNumeral,
+  filterCards,
+  getCard,
+  librarySections,
+  normalizeSearch,
+  numerologicalReduction,
+  siblingCards,
+  toRoman,
+} from "@/lib/tarot/deck";
 import { draw, shuffle } from "@/lib/tarot/draw";
 import { LAYOUTS, getLayout } from "@/lib/tarot/layouts";
 import { DECKS, DEFAULT_DECK, cardImageUrl, getDeck, isDeckId } from "@/lib/tarot/decks";
@@ -89,6 +100,59 @@ describe("library filter", () => {
     expect(filterCards(DECK, "all", "tres de copas").map((c) => c.id)).toEqual(["copas-03-tres"]);
     expect(filterCards(DECK, "all", "temperanca").map((c) => c.id)).toEqual(["maior-14-temperanca"]);
     expect(filterCards(DECK, "cups", "espadas")).toHaveLength(0);
+  });
+});
+
+describe("library sections", () => {
+  it("shelves the whole deck as the Majors then the four suits", () => {
+    const sections = librarySections(DECK);
+    expect(sections.map((s) => s.key)).toEqual(["major", "cups", "swords", "wands", "pentacles"]);
+    expect(sections.map((s) => s.cards.length)).toEqual([22, 14, 14, 14, 14]);
+    expect(sections[0].element).toBeUndefined();
+    expect(sections.flatMap((s) => s.cards)).toEqual(DECK);
+  });
+
+  it("gives each suit the element its cards carry", () => {
+    for (const section of librarySections(DECK).slice(1)) {
+      for (const card of section.cards) expect(card.element).toBe(section.element);
+      expect(section.element).toBe(SUIT_ELEMENT[section.key as keyof typeof SUIT_ELEMENT]);
+    }
+  });
+
+  it("leaves out the shelves a filter or search found nothing on", () => {
+    expect(librarySections(filterCards(DECK, "swords", "")).map((s) => s.key)).toEqual(["swords"]);
+    expect(librarySections(filterCards(DECK, "all", "rainha")).map((s) => s.key)).toEqual([
+      "cups",
+      "swords",
+      "wands",
+      "pentacles",
+    ]);
+    expect(librarySections([])).toEqual([]);
+  });
+});
+
+describe("sibling cards", () => {
+  const ids = (id: string) => siblingCards(getCard(id)!).map((c) => c.id);
+
+  it("reduces numbers to one digit", () => {
+    expect([0, 1, 9, 10, 13, 19, 21].map(numerologicalReduction)).toEqual([0, 1, 9, 1, 4, 1, 3]);
+  });
+
+  it("gives a Minor the same card in the other three suits", () => {
+    expect(ids("copas-03-tres")).toEqual(["espadas-03-tres", "paus-03-tres", "ouros-03-tres"]);
+    const queens = siblingCards(getCard("ouros-13-rainha")!);
+    expect(queens.map((c) => c.suit)).toEqual(["cups", "swords", "wands"]);
+    expect(queens.every((c) => c.number === 13)).toBe(true);
+  });
+
+  it("gives a Major the other Majors of its reduction", () => {
+    expect(siblingCards(getCard(DECK[1].id)!).map((c) => c.number)).toEqual([10, 19]);
+    expect(siblingCards(DECK.find((c) => c.arcana === "major" && c.number === 13)!).map((c) => c.number)).toEqual([4]);
+    expect(siblingCards(DECK.find((c) => c.arcana === "major" && c.number === 9)!).map((c) => c.number)).toEqual([18]);
+  });
+
+  it("gives the Fool none", () => {
+    expect(siblingCards(DECK[0])).toEqual([]);
   });
 });
 

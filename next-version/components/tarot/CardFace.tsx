@@ -136,7 +136,7 @@ export function DeckCardFace({ deck, ...props }: FaceProps & { deck: Deck }) {
   const { card, reversed = false, size = "full", eager = false } = props;
   return (
     <div className="@container h-full w-full">
-      <div className="relative h-full w-full overflow-hidden rounded-[4cqw] bg-parchment-aged shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+      <div className="relative h-full w-full overflow-hidden rounded-[4cqw] bg-parchment-aged shadow-(--card-shadow)">
         <Image
           src={cardImageUrl(deck, card, size)}
           alt={card.name}
@@ -169,7 +169,7 @@ function TypographicFace({ card, reversed = false }: FaceProps) {
   const major = card.arcana === "major";
   return (
     <div className="@container h-full w-full">
-      <div className="paper h-full w-full rounded-[5cqw] bg-parchment-aged p-[5cqw] text-sepia shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+      <div className="paper h-full w-full rounded-[5cqw] bg-parchment-aged p-[5cqw] text-sepia shadow-(--card-shadow)">
         <div
           className={`relative flex h-full flex-col items-center justify-between rounded-[3cqw] border border-frame px-[5cqw] pb-[7cqw] pt-[8cqw] text-frame ${
             reversed ? "rotate-180" : ""
@@ -208,7 +208,7 @@ function TypographicFace({ card, reversed = false }: FaceProps) {
 export function CardBack() {
   return (
     <div className="@container h-full w-full">
-      <div className="h-full w-full rounded-[5cqw] bg-leather p-[5cqw] shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+      <div className="h-full w-full rounded-[5cqw] bg-leather p-[5cqw] shadow-(--card-shadow)">
         <div className="relative flex h-full items-center justify-center rounded-[3cqw] border border-frame text-brass">
           <Corners />
           <svg
