@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import type { Card } from "@/lib/tarot/types";
-import { ARCANA_LABEL, cardNumeral } from "@/lib/tarot/deck";
+import type { Card, Suit } from "@/lib/tarot/types";
+import { ARCANA_LABEL, ELEMENT_LABEL, cardNumeral } from "@/lib/tarot/deck";
 import { cardImageUrl, type Deck, type ImageSize } from "@/lib/tarot/decks";
+import { ElementGlyph, MajorEmblem, RankMark } from "./emblems";
 import SuitIcon from "./SuitIcon";
 import { useDeck } from "./useDeck";
 
@@ -40,60 +41,78 @@ function Corners() {
   );
 }
 
-/** The Majors' provisional emblem: a sun of sixteen rays around a ring. */
-function MajorEmblem() {
-  const rays = Array.from({ length: 16 }, (_, i) => {
-    const a = (i * Math.PI) / 8;
-    const r1 = i % 2 === 0 ? 17 : 19;
-    const r2 = i % 2 === 0 ? 28 : 24;
-    return (
-      <line
-        key={i}
-        x1={30 + r1 * Math.cos(a)}
-        y1={30 + r1 * Math.sin(a)}
-        x2={30 + r2 * Math.cos(a)}
-        y2={30 + r2 * Math.sin(a)}
-      />
-    );
-  });
+/** Each suit inks its marks in its own colour, so a suit reads at a glance. */
+const SUIT_INK: Record<Suit, string> = {
+  cups: "text-wine",
+  swords: "text-sepia-mid",
+  wands: "text-rust",
+  pentacles: "text-ochre",
+};
+
+// Where the pips sit, in percent of the field: the playing-card layouts,
+// so a count reads as a shape before it is counted.
+const L = 26;
+const R = 74;
+const PIPS: Record<number, [number, number][]> = {
+  2: [[50, 12], [50, 88]],
+  3: [[50, 12], [50, 50], [50, 88]],
+  4: [[L, 12], [R, 12], [L, 88], [R, 88]],
+  5: [[L, 12], [R, 12], [50, 50], [L, 88], [R, 88]],
+  6: [[L, 12], [R, 12], [L, 50], [R, 50], [L, 88], [R, 88]],
+  7: [[L, 12], [R, 12], [50, 31], [L, 50], [R, 50], [L, 88], [R, 88]],
+  8: [[L, 12], [R, 12], [50, 31], [L, 50], [R, 50], [50, 69], [L, 88], [R, 88]],
+  9: [[L, 10], [R, 10], [L, 36.5], [R, 36.5], [50, 50], [L, 63.5], [R, 63.5], [L, 90], [R, 90]],
+  10: [[L, 10], [R, 10], [50, 23], [L, 36.5], [R, 36.5], [L, 63.5], [R, 63.5], [50, 77], [L, 90], [R, 90]],
+};
+
+/** The Ace: the suit's mark alone, in a ring of rays. */
+function AceEmblem({ suit }: { suit: Suit }) {
   return (
-    <svg
-      viewBox="0 0 60 60"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1"
-      className="h-[44cqw] w-[44cqw] text-sepia-soft"
-      aria-hidden="true"
-    >
-      <circle cx="30" cy="30" r="14" />
-      <circle cx="30" cy="30" r="10.5" strokeDasharray="1 2" />
-      {rays}
-    </svg>
+    <div className={`relative flex h-[58cqw] w-[58cqw] items-center justify-center ${SUIT_INK[suit]}`}>
+      <svg viewBox="0 0 60 60" fill="none" stroke="currentColor" strokeWidth="0.8" className="absolute inset-0" aria-hidden="true">
+        <circle cx="30" cy="30" r="27" strokeDasharray="0.6 2.2" strokeLinecap="round" />
+        <circle cx="30" cy="30" r="22" opacity="0.5" />
+      </svg>
+      <SuitIcon suit={suit} className="h-[34cqw] w-[34cqw]" strokeWidth={1} />
+    </div>
   );
 }
 
-/** Pip cards show their count of suit marks; court cards one large mark. */
-function MinorEmblem({ card }: { card: Card }) {
-  const suit = card.suit!;
-  const ink = suit === "cups" ? "text-wine" : "text-sepia-soft";
-  if (card.rank === "court" || card.number === 1) {
-    return <SuitIcon suit={suit} className={`h-[40cqw] w-[40cqw] ${ink}`} strokeWidth={1} />;
-  }
-  const cols = card.number <= 3 ? 1 : card.number <= 8 ? 2 : 3;
+/** A court card: its rank's mark over the suit's, in an arched niche. */
+function CourtEmblem({ suit, rank }: { suit: Suit; rank: number }) {
   return (
-    <div
-      className={`grid justify-items-center gap-[2.5cqw] ${ink}`}
-      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-    >
-      {Array.from({ length: card.number }, (_, i) => (
+    <div className="flex h-[66cqw] w-[52cqw] flex-col items-center justify-center gap-[2.5cqw] rounded-t-full border border-frame/70 pt-[6cqw]">
+      <RankMark rank={rank} className="h-[21cqw] w-[21cqw] text-sepia" />
+      <span className="h-px w-[22cqw] bg-frame/60" />
+      <SuitIcon suit={suit} className={`h-[28cqw] w-[28cqw] ${SUIT_INK[suit]}`} strokeWidth={1.1} />
+    </div>
+  );
+}
+
+function PipEmblem({ suit, count }: { suit: Suit; count: number }) {
+  const size = count > 8 ? "h-[14cqw] w-[14cqw]" : count > 6 ? "h-[16cqw] w-[16cqw]" : "h-[18cqw] w-[18cqw]";
+  return (
+    <div className={`relative h-[76cqw] w-[58cqw] ${SUIT_INK[suit]}`}>
+      {PIPS[count].map(([x, y], i) => (
         <SuitIcon
           key={i}
           suit={suit}
-          className={card.number > 6 ? "h-[12cqw] w-[12cqw]" : "h-[15cqw] w-[15cqw]"}
+          className={`absolute -translate-x-1/2 -translate-y-1/2 ${size}`}
+          style={{ left: `${x}%`, top: `${y}%` }}
         />
       ))}
     </div>
   );
+}
+
+function Emblem({ card }: { card: Card }) {
+  if (card.arcana === "major") {
+    return <MajorEmblem number={card.number} className="h-[66cqw] w-[66cqw] text-sepia" />;
+  }
+  const suit = card.suit!;
+  if (card.number === 1) return <AceEmblem suit={suit} />;
+  if (card.rank === "court") return <CourtEmblem suit={suit} rank={card.number} />;
+  return <PipEmblem suit={suit} count={card.number} />;
 }
 
 interface FaceProps {
@@ -141,29 +160,42 @@ export function CardFigure({ className = "", ...props }: FaceProps & { className
   );
 }
 
-/** The provisional face: numeral, emblem and name, no illustration. */
+/**
+ * The typographic deck, drawn here: numeral, engraving and name. A Major has
+ * a double rule and its numeral between dashes; a Minor a single rule, its
+ * suit's colour and its element's sign under the name.
+ */
 function TypographicFace({ card, reversed = false }: FaceProps) {
+  const major = card.arcana === "major";
   return (
     <div className="@container h-full w-full">
       <div className="paper h-full w-full rounded-[5cqw] bg-parchment-aged p-[5cqw] text-sepia shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
         <div
-          className={`relative flex h-full flex-col items-center justify-between rounded-[3cqw] border border-frame px-[5cqw] py-[9cqw] text-frame ${
+          className={`relative flex h-full flex-col items-center justify-between rounded-[3cqw] border border-frame px-[5cqw] pb-[7cqw] pt-[8cqw] text-frame ${
             reversed ? "rotate-180" : ""
           }`}
         >
+          {major && (
+            <span className="pointer-events-none absolute inset-[1.6cqw] rounded-[2cqw] border border-frame/50" aria-hidden="true" />
+          )}
           <Corners />
-          <span className="font-display text-[13cqw] font-semibold leading-none text-sepia">
+          <span className="flex items-center gap-[2.5cqw] font-display text-[12cqw] font-semibold leading-none text-sepia lining-nums">
+            {major && <span className="h-px w-[7cqw] bg-frame" aria-hidden="true" />}
             {cardNumeral(card)}
+            {major && <span className="h-px w-[7cqw] bg-frame" aria-hidden="true" />}
           </span>
-          <div className="flex flex-1 items-center justify-center py-[4cqw]">
-            {card.arcana === "major" ? <MajorEmblem /> : <MinorEmblem card={card} />}
+          <div className="flex flex-1 items-center justify-center py-[3cqw]">
+            <Emblem card={card} />
           </div>
           <div className="text-center">
-            <div className="font-display text-[11cqw] font-semibold leading-[1.05] text-sepia">
+            <div className="font-display text-[10.5cqw] font-semibold leading-[1.05] text-sepia">
               {card.name}
             </div>
-            <div className="mt-[2cqw] text-[6cqw] uppercase tracking-[0.18em] text-sepia-label @max-[140px]:hidden">
-              {ARCANA_LABEL[card.arcana]}
+            <div className="mt-[2cqw] flex items-center justify-center gap-[1.5cqw] text-[5.5cqw] uppercase tracking-[0.18em] text-sepia-label @max-[140px]:hidden">
+              {card.element && !major && (
+                <ElementGlyph element={card.element} className={`h-[5.5cqw] w-[5.5cqw] ${SUIT_INK[card.suit!]}`} />
+              )}
+              {major ? ARCANA_LABEL.major : ELEMENT_LABEL[card.element!]}
             </div>
           </div>
         </div>

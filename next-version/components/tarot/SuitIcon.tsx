@@ -17,9 +17,10 @@ const PATHS: Record<Suit, React.ReactNode> = {
   ),
   wands: (
     <>
-      <path d="M8.5 22.5L15.5 1.5" />
-      <path d="M13.6 7.2c2-1.2 3.8-.8 4.6.6-1.9 1-3.6.9-4.6-.6z" />
-      <path d="M10.6 14.2c-2-1.2-3.8-.8-4.6.6 1.9 1 3.6.9 4.6-.6z" />
+      <path d="M8.4 21.8L14.6 2.4L16.6 3.1L10.4 22.5Z" />
+      <path d="M14.6 8.6C16.6 6.6 19.4 6.4 20.6 7.8C18.8 9.6 16.4 10 14.6 8.6Z" />
+      <path d="M11.1 15.4C9.1 13.4 6.3 13.2 5.1 14.6C6.9 16.4 9.3 16.8 11.1 15.4Z" />
+      <path d="M13.2 4.6L11.8 3.6" />
     </>
   ),
   pentacles: (
@@ -34,10 +35,12 @@ export default function SuitIcon({
   suit,
   className,
   strokeWidth = 1.4,
+  style,
 }: {
   suit: Suit;
   className?: string;
   strokeWidth?: number;
+  style?: React.CSSProperties;
 }) {
   return (
     <svg
@@ -48,6 +51,7 @@ export default function SuitIcon({
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
+      style={style}
       aria-hidden="true"
     >
       {PATHS[suit]}

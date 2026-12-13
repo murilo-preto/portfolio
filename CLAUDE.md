@@ -231,10 +231,14 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   spread is a new entry), the shuffle in `lib/tarot/draw.ts`. Card faces size
   everything in container units (`cqw`), so one component serves every size.
   Faces come in decks picked in the header (`lib/tarot/decks.ts`, choice in
-  localStorage): Rider-Waite 1909 and Soimoi are images from
-  github.com/mixvlad/TarotCards, re-encoded to WebP under
-  `public/tarot/decks/<deck>/<card id>.webp` (480 px, and 240 px in `thumb/`
-  for the library grid), plus the typographic face. Each deck sets its own
+  localStorage). The default is the typographic deck, drawn here as line
+  engravings (`emblems.tsx`): every Major has its own emblem from its
+  traditional symbols, a court card its rank's mark over the suit's in a
+  niche, pips the playing-card layouts, and each suit its own ink, so a card
+  is told apart by its drawing, not only its name. Rider-Waite 1909 and
+  Soimoi are images from github.com/mixvlad/TarotCards, re-encoded to WebP
+  under `public/tarot/decks/<deck>/<card id>.webp` (480 px, and 240 px in
+  `thumb/` for the library grid). Each deck sets its own
   aspect ratio. Soimoi is CC BY 4.0: its credit on the about page
   (`/tarot/sobre`, built from each deck's `credit`) is a licence condition,
   not decoration, and the export sheet repeats it. A finished reading exports

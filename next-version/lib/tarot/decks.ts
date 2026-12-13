@@ -1,6 +1,7 @@
 import type { Card } from "./types";
 
-// Card faces. The illustrated decks are images under public/tarot/decks/<id>/,
+// Card faces. The typographic deck, the default, is drawn in components/tarot
+// (CardFace, emblems). The illustrated decks are images under public/tarot/decks/<id>/,
 // one file per card named by its card id, from github.com/mixvlad/TarotCards
 // re-encoded to WebP: 480 px wide for the table and card pages, 240 px in
 // thumb/ for the library grid. The ornamented back is shared by every deck.
@@ -28,6 +29,13 @@ export interface Deck {
 
 export const DECKS: readonly Deck[] = [
   {
+    id: "tipografico",
+    name: "Tipográfico",
+    detail: "Gravuras em traço, desenhadas aqui",
+    aspect: "19 / 32",
+    illustrated: false,
+  },
+  {
     id: "rider-waite",
     name: "Rider-Waite",
     detail: "Pamela Colman Smith, 1909",
@@ -52,16 +60,9 @@ export const DECKS: readonly Deck[] = [
       { text: "." },
     ],
   },
-  {
-    id: "tipografico",
-    name: "Tipográfico",
-    detail: "Sem ilustração: número, símbolo e nome",
-    aspect: "19 / 32",
-    illustrated: false,
-  },
 ];
 
-export const DEFAULT_DECK: DeckId = "rider-waite";
+export const DEFAULT_DECK: DeckId = "tipografico";
 
 /** The card that stands for a deck in the picker. */
 export const DECK_COVER_CARD = "maior-17-estrela";
