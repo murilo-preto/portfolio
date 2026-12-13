@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **943 Python tests and 173
+integration, e2e — against the full stack. Expect **943 Python tests and 176
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -221,7 +221,7 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 
 ### Frontend structure
 - `app/(main)/` — public-facing portfolio pages (home, CV)
-- `app/tarot/` — "Caderno de Tarot", a tarot study section in pt-BR: reading
+- `app/tarot/` — "Tarot", a tarot study section in pt-BR: reading
   simulator (`/tarot`) and card library (`/tarot/biblioteca`, one static page
   per card). Its **own root layout** with its own stylesheet (`tarot.css`, the
   Dark Academia palette as Tailwind tokens), so none of the portfolio's theme
@@ -229,7 +229,40 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   Flask, nothing stored: the 78 cards are data in `lib/tarot/cards/`, the
   spreads in `lib/tarot/layouts.ts` (data, with grid coordinates, so a new
   spread is a new entry), the shuffle in `lib/tarot/draw.ts`. Card faces size
-  everything in container units (`cqw`), so one component serves every size
+  everything in container units (`cqw`), so one component serves every size.
+  Faces come in decks picked in the header (`lib/tarot/decks.ts`, choice in
+  localStorage): Rider-Waite 1909 and Soimoi are images from
+  github.com/mixvlad/TarotCards, re-encoded to WebP under
+  `public/tarot/decks/<deck>/<card id>.webp` (480 px, and 240 px in `thumb/`
+  for the library grid), plus the typographic face. Each deck sets its own
+  aspect ratio. Soimoi is CC BY 4.0: its credit on the about page
+  (`/tarot/sobre`, built from each deck's `credit`) is a licence condition,
+  not decoration, and the export sheet repeats it. A finished reading exports
+  from one `ReadingSheet`: as PDF through the browser's print dialog (the
+  sheet is portalled to `<body>` as `.print-sheet`, which `tarot.css` makes
+  the only thing printed), and as PNG through `html-to-image`, imported on
+  demand. That library inlines CSS `url()`s, which is why the paper grain is
+  a base64 data URI. The look is a library desk by candlelight, and
+  `tarot.css` holds all of it as tokens: no raw hex and no `text-[NNpx]` in
+  a component. Type has four roles, each with its own scale step: `display`
+  (Cormorant semibold) for names, Cormorant italic for what is said to or by
+  the reader (`text-voice`), Garamond for reading text (`text-prose`) and
+  controls (`text-ui`), and `.label` for metadata. Interface marks come from
+  `Icon.tsx`, drawn like `SuitIcon` (24-unit grid, 1.4 stroke), never Unicode
+  arrows. Green is the one cool colour, and only the plants wear it
+  (`Botanical.tsx`, generated SVG from a seed), so they stand out against
+  the black leather of the reading desk (`.desk`); it is never a state in
+  the reading. Every plant rests on something on the page, never
+  on the screen's edge: ivy (`Drape`) lies along a rule or the desk's border
+  and falls over its end, the footer's fern stands in a pot on its rule, a
+  frond is pressed into the paper panel. Plants are `aria-hidden`, never
+  cover text, and the page wrapper clips overflow so they cannot cause
+  sideways scrolling. Card width on the desk comes from the
+  desk's own width (`cqw`), not the viewport's, so it fits beside the side
+  panel. No glows on elements: the one light is the mockup's candlelight, a still
+  gradient over the top of the page (on `body`), and a selection is a gold ring.
+  Every animation (deal, flip, sway, `rise`) has a
+  `prefers-reduced-motion` opt-out in `tarot.css`
 - `app/namu/` — authenticated time management app
   - `user/entries/` — time tracking
   - `user/finance/` — expense tracking

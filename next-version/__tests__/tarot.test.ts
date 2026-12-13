@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { DECK, cardNumeral, filterCards, getCard, normalizeSearch, toRoman } from "@/lib/tarot/deck";
 import { draw, shuffle } from "@/lib/tarot/draw";
 import { LAYOUTS, getLayout } from "@/lib/tarot/layouts";
+import { DECKS, DEFAULT_DECK, cardImageUrl, getDeck, isDeckId } from "@/lib/tarot/decks";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
 /** Deterministic PRNG (mulberry32), so a shuffle can be pinned. */
 function seeded(seed: number): () => number {
@@ -139,5 +142,31 @@ describe("draw", () => {
 
   it("refuses to draw more cards than the deck holds", () => {
     expect(() => draw(DECK, 79, true)).toThrow(RangeError);
+  });
+});
+
+describe("decks", () => {
+  it("has an image for every card in every illustrated deck, at both sizes", () => {
+    for (const deck of DECKS.filter((d) => d.illustrated)) {
+      for (const card of DECK) {
+        for (const size of ["full", "thumb"] as const) {
+          const file = path.join(__dirname, "..", "public", cardImageUrl(deck, card, size));
+          expect(existsSync(file), file).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("credits every illustrated deck", () => {
+    for (const deck of DECKS.filter((d) => d.illustrated)) {
+      expect(deck.credit?.length, deck.id).toBeGreaterThan(0);
+    }
+  });
+
+  it("recognises only its own deck ids", () => {
+    expect(isDeckId(DEFAULT_DECK)).toBe(true);
+    expect(isDeckId("marseille")).toBe(false);
+    expect(isDeckId(null)).toBe(false);
+    expect(getDeck("soimoi").aspect).toBe("2 / 3");
   });
 });

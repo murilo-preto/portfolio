@@ -1,6 +1,11 @@
+"use client";
+
+import Image from "next/image";
 import type { Card } from "@/lib/tarot/types";
 import { ARCANA_LABEL, cardNumeral } from "@/lib/tarot/deck";
+import { cardImageUrl, type Deck, type ImageSize } from "@/lib/tarot/decks";
 import SuitIcon from "./SuitIcon";
+import { useDeck } from "./useDeck";
 
 // Sizes inside a card are in container units (cqw), so one face serves the
 // table, a phone's three-across row and the library grid alike. The parent
@@ -91,33 +96,78 @@ function MinorEmblem({ card }: { card: Card }) {
   );
 }
 
-/** Front of a card. `reversed` turns its contents upside down, as on the table. */
-export function CardFace({ card, reversed = false }: { card: Card; reversed?: boolean }) {
+interface FaceProps {
+  card: Card;
+  /** Upside down, as on the table. */
+  reversed?: boolean;
+  /** `thumb` for the library grid; illustrated decks only. */
+  size?: ImageSize;
+  /** Load at once rather than when scrolled near: cards about to be turned. */
+  eager?: boolean;
+}
+
+/** Front of a card, in the deck chosen in the header. */
+export function CardFace(props: FaceProps) {
+  return <DeckCardFace deck={useDeck()} {...props} />;
+}
+
+/** Front of a card in a given deck, whichever is chosen: for the deck picker. */
+export function DeckCardFace({ deck, ...props }: FaceProps & { deck: Deck }) {
+  if (!deck.illustrated) return <TypographicFace {...props} />;
+  const { card, reversed = false, size = "full", eager = false } = props;
   return (
     <div className="@container h-full w-full">
-    <div className="paper h-full w-full rounded-[5cqw] bg-parchment-aged p-[5cqw] text-sepia shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
-      <div
-        className={`relative flex h-full flex-col items-center justify-between rounded-[3cqw] border border-frame px-[5cqw] py-[9cqw] text-frame ${
-          reversed ? "rotate-180" : ""
-        }`}
-      >
-        <Corners />
-        <span className="font-display text-[13cqw] font-semibold leading-none text-sepia">
-          {cardNumeral(card)}
-        </span>
-        <div className="flex flex-1 items-center justify-center py-[4cqw]">
-          {card.arcana === "major" ? <MajorEmblem /> : <MinorEmblem card={card} />}
-        </div>
-        <div className="text-center">
-          <div className="font-display text-[11cqw] font-semibold leading-[1.05] text-sepia">
-            {card.name}
+      <div className="relative h-full w-full overflow-hidden rounded-[4cqw] bg-parchment-aged shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+        <Image
+          src={cardImageUrl(deck, card, size)}
+          alt={card.name}
+          fill
+          unoptimized
+          loading={eager ? "eager" : "lazy"}
+          className={`object-cover ${reversed ? "rotate-180" : ""}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** A card face at the chosen deck's proportions, for pages that set only a width. */
+export function CardFigure({ className = "", ...props }: FaceProps & { className?: string }) {
+  const deck = useDeck();
+  return (
+    <div className={className} style={{ aspectRatio: deck.aspect }}>
+      <CardFace {...props} />
+    </div>
+  );
+}
+
+/** The provisional face: numeral, emblem and name, no illustration. */
+function TypographicFace({ card, reversed = false }: FaceProps) {
+  return (
+    <div className="@container h-full w-full">
+      <div className="paper h-full w-full rounded-[5cqw] bg-parchment-aged p-[5cqw] text-sepia shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+        <div
+          className={`relative flex h-full flex-col items-center justify-between rounded-[3cqw] border border-frame px-[5cqw] py-[9cqw] text-frame ${
+            reversed ? "rotate-180" : ""
+          }`}
+        >
+          <Corners />
+          <span className="font-display text-[13cqw] font-semibold leading-none text-sepia">
+            {cardNumeral(card)}
+          </span>
+          <div className="flex flex-1 items-center justify-center py-[4cqw]">
+            {card.arcana === "major" ? <MajorEmblem /> : <MinorEmblem card={card} />}
           </div>
-          <div className="mt-[2cqw] text-[6cqw] uppercase tracking-[0.18em] text-sepia-label @max-[140px]:hidden">
-            {ARCANA_LABEL[card.arcana]}
+          <div className="text-center">
+            <div className="font-display text-[11cqw] font-semibold leading-[1.05] text-sepia">
+              {card.name}
+            </div>
+            <div className="mt-[2cqw] text-[6cqw] uppercase tracking-[0.18em] text-sepia-label @max-[140px]:hidden">
+              {ARCANA_LABEL[card.arcana]}
+            </div>
           </div>
         </div>
       </div>
-    </div>
     </div>
   );
 }
@@ -126,26 +176,26 @@ export function CardFace({ card, reversed = false }: { card: Card; reversed?: bo
 export function CardBack() {
   return (
     <div className="@container h-full w-full">
-    <div className="h-full w-full rounded-[5cqw] bg-leather p-[5cqw] shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
-      <div className="relative flex h-full items-center justify-center rounded-[3cqw] border border-frame text-brass">
-        <Corners />
-        <svg
-          viewBox="0 0 120 200"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.1"
-          className="h-[80%] w-[70%]"
-          aria-hidden="true"
-        >
-          <circle cx="60" cy="100" r="34" />
-          <circle cx="60" cy="100" r="22" />
-          <path d="M60 40v120M0 100h120M30 70l60 60M90 70l-60 60" opacity="0.7" />
-          <path d="M66 90a12 12 0 1 0 0 20a9 9 0 1 1 0-20z" />
-          <path d="M60 10l6 12-6 6-6-6zM60 190l6-12-6-6-6 6z" />
-          <circle cx="60" cy="100" r="46" strokeDasharray="1.5 3" opacity="0.6" />
-        </svg>
+      <div className="h-full w-full rounded-[5cqw] bg-leather p-[5cqw] shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+        <div className="relative flex h-full items-center justify-center rounded-[3cqw] border border-frame text-brass">
+          <Corners />
+          <svg
+            viewBox="0 0 120 200"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.1"
+            className="h-[80%] w-[70%]"
+            aria-hidden="true"
+          >
+            <circle cx="60" cy="100" r="34" />
+            <circle cx="60" cy="100" r="22" />
+            <path d="M60 40v120M0 100h120M30 70l60 60M90 70l-60 60" opacity="0.7" />
+            <path d="M66 90a12 12 0 1 0 0 20a9 9 0 1 1 0-20z" />
+            <path d="M60 10l6 12-6 6-6-6zM60 190l6-12-6-6-6 6z" />
+            <circle cx="60" cy="100" r="46" strokeDasharray="1.5 3" opacity="0.6" />
+          </svg>
+        </div>
       </div>
-    </div>
     </div>
   );
 }

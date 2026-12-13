@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, EB_Garamond } from "next/font/google";
 import "./tarot.css";
 import TarotHeader from "@/components/tarot/TarotHeader";
+import TarotFooter from "@/components/tarot/TarotFooter";
 
 const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
@@ -18,8 +19,8 @@ const garamond = EB_Garamond({
 
 export const metadata: Metadata = {
   title: {
-    default: "Caderno de Tarot",
-    template: "%s · Caderno de Tarot",
+    default: "Tarot",
+    template: "%s · Tarot",
   },
   description: "Estudos de Tarot: simule tiragens e consulte o significado das 78 cartas.",
 };
@@ -34,8 +35,11 @@ export default function TarotLayout({ children }: { children: React.ReactNode })
   return (
     <html lang="pt-BR" className={`${cormorant.variable} ${garamond.variable}`}>
       <body>
-        <TarotHeader />
-        {children}
+        <div className="flex min-h-dvh flex-col overflow-x-clip">
+          <TarotHeader />
+          <div className="flex-1">{children}</div>
+          <TarotFooter />
+        </div>
       </body>
     </html>
   );

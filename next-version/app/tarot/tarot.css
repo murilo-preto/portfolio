@@ -1,32 +1,82 @@
 @import "tailwindcss";
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Caderno de Tarot — "Escrivaninha à Luz de Vela"
+   Tarot — "Escrivaninha à Luz de Vela"
    ─────────────────────────────────────────────────────────────────────────
    /tarot is its own root layout, so this sheet replaces globals.css there
    rather than adding to it: no portfolio surfaces, no light/dark switch. The
-   palette is the spec's, named for what it is on the desk.
+   palette is named for what it is on the desk. Components use these tokens
+   only; a raw hex in a component is a colour the desk does not have.
    ───────────────────────────────────────────────────────────────────────── */
 @theme inline {
-  --color-ink: #140f0b;          /* main background, brown-black */
+  /* The room: brown-black, leather, and the lines drawn on them. */
+  --color-ink: #140f0b;          /* main background */
   --color-leather: #2b1e15;      /* card backs */
-  --color-leather-deep: #1e150e;
-  --color-parchment: #e9ddc3;    /* detail panel, and text on dark */
+  --color-leather-deep: #1e150e; /* control fills */
+  --color-leather-lit: #3a2a1d;  /* a chosen option */
+  --color-desk: #17130f;         /* the reading desk: black leather */
+  --color-desk-deep: #0b0907;
+  --color-line: #4a3828;         /* borders and rules on dark */
+  --color-line-soft: #3a2c20;    /* the header's rule */
+
+  /* Text on dark. */
+  --color-parchment-bright: #f0e4cb; /* on a chosen option */
+  --color-sand-light: #c9b994;
+  --color-sand: #a8977c;         /* secondary text */
+  --color-sand-dim: #8f7e66;     /* placeholders */
+
+  /* Paper, and the ink on it. */
+  --color-parchment: #e9ddc3;    /* panels, and text on dark */
   --color-parchment-aged: #e6d8bb; /* card fronts */
   --color-parchment-inset: #dccdae;
   --color-sepia: #2a1f17;        /* text on parchment */
+  --color-sepia-mid: #4a3628;
   --color-sepia-soft: #5a4130;
   --color-sepia-label: #6b5240;
-  --color-sand: #a8977c;         /* secondary text on dark */
-  --color-line: #4a3828;         /* borders and rules on dark */
   --color-line-paper: #c4af8a;   /* rules on parchment */
+
+  /* Metal: tooling, frames, the candle. */
   --color-frame: #8c6e46;        /* engraved frames */
+  --color-brass-deep: #8a6a3e;
   --color-brass: #b8925a;
   --color-gold: #d9b77e;
-  --color-wine: #6e2430;
+  --color-gold-bright: #f0d4a0;
+  --color-wine: #6e2430;         /* reversed */
+
+  /* Green, the one cool colour in the room, and only the plants wear it, so
+     they stand out against the leather and the wood. It never carries
+     meaning in the reading itself, so it can't be mistaken for a state. */
+  --color-ivy-deep: #2f4729;
+  --color-ivy: #4a6739;
+  --color-ivy-lit: #66844a;      /* leaves on the candle's side */
+  --color-ivy-pale: #9db37c;     /* veins */
+  --color-herb: #7b8352;         /* pressed between pages */
 
   --font-display: var(--font-cormorant), Georgia, serif;
   --font-body: var(--font-eb-garamond), Georgia, serif;
+
+  /* Type has four voices, each with one job:
+     - display (Cormorant, semibold): names — a card, a layout, a page
+     - voice (Cormorant, italic): what is said to the reader, or by them —
+       the question, guidance, an empty shelf, the title on the spine
+     - body (EB Garamond): reading text and every control
+     - .label (EB Garamond, spaced capitals): metadata — positions, arcana
+     Sizes come from this scale; a page does not invent its own. */
+  --text-title: clamp(2.375rem, 2rem + 1.6vw, 2.75rem);
+  --text-title--line-height: 1.08;
+  --text-heading: 2rem;
+  --text-heading--line-height: 1.1;
+  --text-brand: clamp(1.625rem, 1.4rem + 0.9vw, 1.875rem);
+  --text-brand--line-height: 1.1;
+  --text-voice: clamp(1.375rem, 1.2rem + 0.7vw, 1.625rem);
+  --text-voice--line-height: 1.3;
+  --text-prose: 1.0625rem;       /* reading text */
+  --text-prose--line-height: 1.6;
+  --text-ui: 1rem;               /* controls: 16 px keeps iOS from zooming */
+  --text-ui--line-height: 1.4;
+  --text-small: 0.9375rem;
+  --text-small--line-height: 1.5;
+  --text-meta: 0.75rem;          /* .label */
 }
 
 html {
@@ -34,12 +84,14 @@ html {
   color-scheme: dark;
 }
 
+/* Candlelight from above the desk, as in the mockup: its gradient, unchanged,
+   over a 960 px band at the top (the mockup's own frame), so it keeps its
+   shape on a long page instead of stretching with it. Still, not flickering. */
 body {
   margin: 0;
-  min-height: 100dvh;
   background:
-    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(226, 160, 80, 0.16), rgba(20, 15, 11, 0) 70%)
-      no-repeat,
+    radial-gradient(ellipse 70% 55% at 50% 18%, rgba(226, 160, 80, 0.16), rgba(20, 15, 11, 0) 70%)
+      50% 0 / 100% 960px no-repeat,
     var(--color-ink);
   color: var(--color-parchment);
   font-family: var(--font-body);
@@ -55,28 +107,86 @@ body {
   outline-offset: 3px;
 }
 
-/* Small caps with spacing, for positions, arcana and suit. */
+/* Spaced capitals, for metadata: positions, arcana, suit, field names. */
 .label {
-  font-size: 0.8125rem;
+  font-size: var(--text-meta);
+  line-height: 1.5;
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 
-/* A faint grain over parchment: turbulence noise, warm-tinted, very low. */
+/* A faint grain over parchment: turbulence noise, warm-tinted, very low.
+   Base64 so the SVG's own url(#n) is not mistaken for a file to fetch when
+   html-to-image inlines the sheet's CSS for the PNG export. */
 .paper {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.12 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxNjAnIGhlaWdodD0nMTYwJz48ZmlsdGVyIGlkPSduJz48ZmVUdXJidWxlbmNlIHR5cGU9J2ZyYWN0YWxOb2lzZScgYmFzZUZyZXF1ZW5jeT0nMC45JyBudW1PY3RhdmVzPScyJyBzdGl0Y2hUaWxlcz0nc3RpdGNoJy8+PGZlQ29sb3JNYXRyaXggdmFsdWVzPScwIDAgMCAwIDAuMzUgMCAwIDAgMCAwLjI1IDAgMCAwIDAgMC4xMiAwIDAgMCAwLjA5IDAnLz48L2ZpbHRlcj48cmVjdCB3aWR0aD0nMTAwJScgaGVpZ2h0PScxMDAlJyBmaWx0ZXI9J3VybCgjbiknLz48L3N2Zz4=");
+}
+
+/* ── The reading desk ─────────────────────────────────────────────────────
+   Black leather with a gilt tooled border, the way library desks are: dark
+   enough that the cards and the ivy on its corner read clearly against it.
+   Cards are dealt onto it. */
+.desk {
+  position: relative;
+  isolation: isolate;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--color-desk), var(--color-desk-deep));
+  box-shadow:
+    inset 0 0 0 1px rgba(184, 146, 90, 0.4),
+    inset 0 0 70px rgba(0, 0, 0, 0.6),
+    0 30px 60px -20px rgba(0, 0, 0, 0.7);
+}
+/* The leather: a fine pebbled grain, warm as the room, over soft darker
+   mottling where it has worn. Base64, as for .paper. */
+.desk::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-image:
+    url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxODAnIGhlaWdodD0nMTgwJz48ZmlsdGVyIGlkPSduJz48ZmVUdXJidWxlbmNlIHR5cGU9J2ZyYWN0YWxOb2lzZScgYmFzZUZyZXF1ZW5jeT0nMC43NScgbnVtT2N0YXZlcz0nMycgc3RpdGNoVGlsZXM9J3N0aXRjaCcvPjxmZUNvbG9yTWF0cml4IHZhbHVlcz0nMCAwIDAgMCAwLjYyIDAgMCAwIDAgMC41NCAwIDAgMCAwIDAuNDQgMCAwIDAgMC4xIDAnLz48L2ZpbHRlcj48cmVjdCB3aWR0aD0nMTAwJScgaGVpZ2h0PScxMDAlJyBmaWx0ZXI9J3VybCgjbiknLz48L3N2Zz4="),
+    url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc0MjAnIGhlaWdodD0nNDIwJz48ZmlsdGVyIGlkPSdtJz48ZmVUdXJidWxlbmNlIHR5cGU9J2ZyYWN0YWxOb2lzZScgYmFzZUZyZXF1ZW5jeT0nMC4wMTQnIG51bU9jdGF2ZXM9JzMnIHNlZWQ9JzcnIHN0aXRjaFRpbGVzPSdzdGl0Y2gnLz48ZmVDb2xvck1hdHJpeCB2YWx1ZXM9JzAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAuOSAtMC4yOCcvPjwvZmlsdGVyPjxyZWN0IHdpZHRoPScxMDAlJyBoZWlnaHQ9JzEwMCUnIGZpbHRlcj0ndXJsKCNtKScvPjwvc3ZnPg==");
+}
+/* The tooling: a second gilt line inset from the edge. */
+.desk::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(184, 146, 90, 0.22);
+  border-radius: 10px;
+  pointer-events: none;
 }
 
 /* ── Card flip ─────────────────────────────────────────────────────────── */
 .flip {
   perspective: 1400px;
 }
+.flip-lift {
+  width: 100%;
+  height: 100%;
+  transition: transform 300ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* A face-down card answers the pointer: it rises a little toward the hand. */
+.flip[data-face="down"]:hover .flip-lift,
+.flip[data-face="down"]:focus-visible .flip-lift {
+  transform: translateY(-6px);
+}
+/* Turned over, it is picked up off the cloth and set back down. */
+.flip[data-face="up"] .flip-lift {
+  animation: lift 800ms cubic-bezier(0.3, 0.6, 0.3, 1);
+}
+@keyframes lift {
+  45% {
+    transform: translateY(-10px) scale(1.06);
+  }
+}
 .flip-inner {
   position: relative;
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  transition: transform 750ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform 800ms cubic-bezier(0.3, 0.6, 0.3, 1);
 }
 .flip-inner[data-revealed="true"] {
   transform: rotateY(180deg);
@@ -91,15 +201,20 @@ body {
   transform: rotateY(180deg);
 }
 
-/* Cards arriving on the table. */
+/* Cards dealt from one pile at the centre of the desk, fanning out to their
+   places. Each card sets --deal-x (how far its place is from the pile) and
+   --deal-r (the angle it leaves the hand at). */
 @keyframes deal {
   from {
     opacity: 0;
-    transform: translateY(-12px);
+    transform: translate(var(--deal-x, 0), -36px) rotate(var(--deal-r, 0deg)) scale(0.92);
+  }
+  35% {
+    opacity: 1;
   }
 }
 .deal {
-  animation: deal 450ms ease-out both;
+  animation: deal 650ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
 @keyframes rise {
@@ -109,10 +224,44 @@ body {
   }
 }
 .rise {
-  animation: rise 350ms ease-out both;
+  animation: rise 380ms ease-out both;
+}
+
+/* ── Plants ───────────────────────────────────────────────────────────────
+   A draught from a window nobody sees: each plant moves on its own slow
+   clock, hanging ones from the top, potted ones from the base. */
+@keyframes sway {
+  from {
+    transform: rotate(-1.4deg);
+  }
+  to {
+    transform: rotate(1.2deg);
+  }
+}
+.sway-hang,
+.sway-root {
+  animation: sway var(--sway, 10s) ease-in-out infinite alternate;
+  animation-delay: var(--sway-delay, 0s);
+}
+.sway-hang {
+  transform-origin: 50% 0;
+}
+.sway-root {
+  transform-origin: 50% 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sway-hang,
+  .sway-root,
+  .flip[data-face="up"] .flip-lift {
+    animation: none;
+  }
+  .flip-lift {
+    transition: none;
+  }
+  .flip[data-face="down"]:hover .flip-lift {
+    transform: none;
+  }
   .flip-inner {
     transition: opacity 200ms linear;
   }
@@ -135,5 +284,26 @@ body {
   }
   .sheet {
     transition: none !important;
+  }
+}
+
+/* ── Print: a finished reading prints as its sheet alone ───────────────── */
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  /* color-scheme: dark would paint the page box, margins included, black. */
+  html,
+  body {
+    color-scheme: light;
+    background: #e9ddc3 !important;
+  }
+  body {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  body:has(.print-sheet) > :not(.print-sheet) {
+    display: none !important;
   }
 }
