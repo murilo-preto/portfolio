@@ -12,6 +12,7 @@ const PATHS = {
   reversed: <path d="M12 4.5v15M6 13.5l6 6 6-6" />,
   chevron: <path d="m6.5 9.5 5.5 5.5 5.5-5.5" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (
     <>
       <circle cx="10.5" cy="10.5" r="6" />

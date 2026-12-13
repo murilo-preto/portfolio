@@ -137,6 +137,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* An open modal holds the page behind it still. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 ::selection {
   background: rgba(217, 183, 126, 0.35);
 }

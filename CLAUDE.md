@@ -35,7 +35,7 @@ One command covers both tiers:
 
 It runs the Next.js route tests first (Vitest; mocks `fetch`, so it needs
 neither MySQL nor Flask and reports in seconds), then the Python suite — unit,
-integration, e2e — against the full stack. Expect **943 Python tests and 176
+integration, e2e — against the full stack. Expect **943 Python tests and 183
 frontend tests, with no skips**; anything skipping is a real problem.
 
 To run one tier on its own while iterating:
@@ -228,7 +228,11 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   rules below apply there, and nothing of theirs reaches it. No login, no
   Flask, nothing stored: the 78 cards are data in `lib/tarot/cards/`, the
   spreads in `lib/tarot/layouts.ts` (data, with grid coordinates, so a new
-  spread is a new entry), the shuffle in `lib/tarot/draw.ts`. Card faces size
+  spread is a new entry), the shuffle in `lib/tarot/draw.ts`. The library
+  groups cards by suit (`librarySections`), and its filters and search
+  (`LibraryFilters`) also drive the reading's card chooser (`CardChooser`,
+  a native modal `<dialog>`): clicking a place on the desk opens it, and
+  chosen cards are dealt face up. Card faces size
   everything in container units (`cqw`), so one component serves every size.
   Faces come in decks picked in the header (`lib/tarot/decks.ts`, choice in
   localStorage). The default is the typographic deck, drawn here as line

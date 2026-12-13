@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { CardBack, CardFace } from "@/components/tarot/CardFace";
 import DetailPanel from "@/components/tarot/DetailPanel";
 import BottomSheet from "@/components/tarot/BottomSheet";
+import CardChooser, { type Choice } from "@/components/tarot/CardChooser";
 import { useDeck } from "@/components/tarot/useDeck";
 import ExportReading from "@/components/tarot/ExportReading";
 import {
@@ -16,7 +17,7 @@ import {
 } from "@/components/tarot/Controls";
 import Icon from "@/components/tarot/Icon";
 import { Drape, PressedFern } from "@/components/tarot/Botanical";
-import { DECK, SUITS, SUIT_LABEL, getCard, toRoman } from "@/lib/tarot/deck";
+import { DECK, getCard, toRoman } from "@/lib/tarot/deck";
 import { draw, type Drawn } from "@/lib/tarot/draw";
 import { DEFAULT_THREE_CARD_LAYOUT, LAYOUTS, getLayout } from "@/lib/tarot/layouts";
 import type { Layout, LayoutPosition } from "@/lib/tarot/types";
@@ -24,11 +25,6 @@ import type { Layout, LayoutPosition } from "@/lib/tarot/types";
 type Phase = "setup" | "table";
 type Mode = "random" | "choose";
 type Size = "1" | "3";
-
-interface Choice {
-  cardId: string;
-  reversed: boolean;
-}
 
 const THREE_CARD_LAYOUTS = LAYOUTS.filter((layout) => layout.positions.length === 3);
 const ONE_CARD_LAYOUT = getLayout("uma-carta")!;
@@ -118,57 +114,6 @@ function Table({
   );
 }
 
-function CardPicker({
-  position,
-  choice,
-  takenIds,
-  onChange,
-}: {
-  position: LayoutPosition;
-  choice: Choice;
-  takenIds: Set<string>;
-  onChange: (choice: Choice) => void;
-}) {
-  const majors = DECK.filter((c) => c.arcana === "major");
-  return (
-    <div className="flex w-full flex-col gap-2">
-      <Select
-        aria-label={`Carta para ${position.name}`}
-        value={choice.cardId}
-        onChange={(e) => onChange({ ...choice, cardId: e.target.value })}
-      >
-        <option value="">Escolher…</option>
-        <optgroup label="Arcanos Maiores">
-          {majors.map((c) => (
-            <option key={c.id} value={c.id} disabled={takenIds.has(c.id)}>
-              {toRoman(c.number)} · {c.name}
-            </option>
-          ))}
-        </optgroup>
-        {SUITS.map((suit) => (
-          <optgroup key={suit} label={SUIT_LABEL[suit]}>
-            {DECK.filter((c) => c.suit === suit).map((c) => (
-              <option key={c.id} value={c.id} disabled={takenIds.has(c.id)}>
-                {c.name}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </Select>
-      <Segmented<"up" | "down">
-        label={`Orientação para ${position.name}`}
-        value={choice.reversed ? "down" : "up"}
-        onChange={(v) => onChange({ ...choice, reversed: v === "down" })}
-        className="[&_button]:px-1"
-        options={[
-          { value: "up", label: "Normal" },
-          { value: "down", label: "Invertida" },
-        ]}
-      />
-    </div>
-  );
-}
-
 /** Desktop side panel while setting up: the layout's positions, as a study aid. */
 function LayoutGuide({ layout }: { layout: Layout }) {
   return (
@@ -210,6 +155,8 @@ export default function Reading() {
   const [useReversed, setUseReversed] = useState(true);
   const [question, setQuestion] = useState("");
   const [choices, setChoices] = useState<Choice[]>([]);
+  /** The place whose card is being chosen, while the chooser is open. */
+  const [picking, setPicking] = useState<number | null>(null);
 
   const [table, setTable] = useState<Drawn[]>([]);
   const [revealed, setRevealed] = useState<boolean[]>([]);
@@ -225,10 +172,36 @@ export default function Reading() {
   const chosenReady =
     mode === "random" || layout.positions.every((_, i) => choiceAt(i).cardId !== "");
 
-  function lay(cards: Drawn[]) {
+  function setChoice(i: number, choice: Choice) {
+    setChoices((prev) => {
+      const next = layout.positions.map((_, j) => prev[j] ?? choiceAt(j));
+      next[i] = choice;
+      return next;
+    });
+  }
+
+  /** A place on the desk was clicked: choose its card, whatever the mode was. */
+  function openChooser(i: number) {
+    setMode("choose");
+    setPicking(i);
+  }
+
+  /** A card was picked: on to the next place still open, or done. */
+  function choose(i: number, choice: Choice) {
+    setChoice(i, choice);
+    const open = layout.positions
+      .map((_, j) => (i + 1 + j) % count)
+      .find((j) => j !== i && !choiceAt(j).cardId);
+    setPicking(open ?? null);
+  }
+
+  const closeChooser = useCallback(() => setPicking(null), []);
+
+  /** Deal the cards. Chosen cards are already known, so they land face up. */
+  function lay(cards: Drawn[], faceUp = false) {
     setTable(cards);
-    setRevealed(cards.map(() => false));
-    setSelected(null);
+    setRevealed(cards.map(() => faceUp));
+    setSelected(faceUp ? 0 : null);
     setSheetOpen(false);
     setDealKey((k) => k + 1);
     setDrawnAt(new Date());
@@ -244,6 +217,7 @@ export default function Reading() {
           const c = choiceAt(i);
           return { card: getCard(c.cardId)!, reversed: c.reversed };
         }),
+        true,
       );
     }
   }
@@ -365,40 +339,47 @@ export default function Reading() {
             <Table layout={layout}>
               {(position, i) => (
                 <>
-                  <div style={slotStyle(layout, deck.aspect)}>
+                  {/* Every place is a button: clicking one chooses its card. */}
+                  <button
+                    type="button"
+                    onClick={() => openChooser(i)}
+                    aria-label={
+                      mode === "choose" && choiceAt(i).cardId
+                        ? `${position.name}: ${getCard(choiceAt(i).cardId)!.name}. Trocar carta`
+                        : `Escolher carta para ${position.name}`
+                    }
+                    className="group rounded-[10px]"
+                    style={slotStyle(layout, deck.aspect)}
+                  >
                     {mode === "choose" && choiceAt(i).cardId ? (
-                      <div key={choiceAt(i).cardId} className="rise h-full">
-                        <CardFace card={getCard(choiceAt(i).cardId)!} reversed={choiceAt(i).reversed} />
+                      // The lift on its own element: `rise` holds the inner one's transform.
+                      <div className="h-full transition-transform duration-300 group-hover:-translate-y-1.5 motion-reduce:group-hover:translate-y-0">
+                        <div key={choiceAt(i).cardId} className="rise h-full">
+                          <CardFace card={getCard(choiceAt(i).cardId)!} reversed={choiceAt(i).reversed} />
+                        </div>
                       </div>
                     ) : (
                       // An empty place on the desk, waiting for its card.
-                      <div className="flex h-full items-center justify-center rounded-[10px] border border-dashed border-brass/40 bg-desk-deep/50 font-display text-heading text-brass/60">
+                      <div className="flex h-full flex-col items-center justify-center gap-2 rounded-[10px] border border-dashed border-brass/40 bg-desk-deep/50 font-display text-heading text-brass/60 transition-colors duration-200 group-hover:border-brass/80 group-hover:text-brass">
                         {count > 1 ? toRoman(i + 1) : <Icon name="major" className="h-9 w-9" />}
+                        <span className="label">Escolher</span>
                       </div>
                     )}
-                  </div>
+                  </button>
                   <span className={`label text-center text-sand ${labelHeight}`}>
                     <PositionLabel layout={layout} index={i} />
                   </span>
                   {mode === "choose" && (
                     <div style={{ width: slotStyle(layout, deck.aspect).width }}>
-                      <CardPicker
-                        position={position}
-                        choice={choiceAt(i)}
-                        takenIds={
-                          new Set(
-                            layout.positions
-                              .map((_, j) => (j === i ? "" : choiceAt(j).cardId))
-                              .filter(Boolean),
-                          )
-                        }
-                        onChange={(c) =>
-                          setChoices((prev) => {
-                            const next = layout.positions.map((_, j) => prev[j] ?? choiceAt(j));
-                            next[i] = c;
-                            return next;
-                          })
-                        }
+                      <Segmented<"up" | "down">
+                        label={`Orientação para ${position.name}`}
+                        value={choiceAt(i).reversed ? "down" : "up"}
+                        onChange={(v) => setChoice(i, { ...choiceAt(i), reversed: v === "down" })}
+                        className="[&_button]:px-1"
+                        options={[
+                          { value: "up", label: "Normal" },
+                          { value: "down", label: "Invertida" },
+                        ]}
                       />
                     </div>
                   )}
@@ -533,6 +514,17 @@ export default function Reading() {
           )}
         </div>
       </aside>
+
+      <CardChooser
+        open={phase === "setup" && picking !== null}
+        layout={layout}
+        position={Math.min(picking ?? 0, count - 1)}
+        choices={layout.positions.map((_, i) => choiceAt(i))}
+        onPosition={setPicking}
+        onChange={setChoice}
+        onChoose={choose}
+        onClose={closeChooser}
+      />
 
       <BottomSheet
         open={sheetOpen && selectedDetail !== null}
