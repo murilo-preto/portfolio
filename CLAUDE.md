@@ -251,7 +251,10 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   a component. Type has four roles, each with its own scale step: `display`
   (Cormorant semibold) for names, Cormorant italic for what is said to or by
   the reader (`text-voice`), Garamond for reading text (`text-prose`) and
-  controls (`text-ui`), and `.label` for metadata. Interface marks come from
+  controls (`text-ui`), and `.label` for metadata. On a phone the reading sizes step up a notch
+  (the scale is a plain `@theme`, not `inline`, so a media query can raise
+  it) and the setup drops the question; the export sheet keeps the desktop
+  scale. Interface marks come from
   `Icon.tsx`, drawn like `SuitIcon` (24-unit grid, 1.4 stroke), never Unicode
   arrows. Green is the one cool colour, and only the plants wear it
   (`Botanical.tsx`, generated SVG from a seed), so they stand out against

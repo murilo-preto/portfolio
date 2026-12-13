@@ -60,7 +60,7 @@ export default function Library() {
           })}
         </div>
         <label className="flex flex-col gap-1.5 lg:w-72">
-          <span className="label text-sand">Buscar</span>
+          <span className="label text-sand max-sm:sr-only">Buscar</span>
           <span className="flex items-center gap-2.5 border-b border-line transition-colors focus-within:border-brass">
             <Icon name="search" className="h-5 w-5 text-sand" />
             <input
@@ -87,7 +87,7 @@ export default function Library() {
         </div>
       ) : (
         // Keyed by the filter, so a new filter deals its cards in afresh.
-        <ul key={filter} className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-6 md:grid-cols-5 lg:grid-cols-6">
+        <ul key={filter} className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-6 md:grid-cols-5 lg:grid-cols-6">
           {cards.map((card, i) => (
             <li key={card.id} className="rise" style={{ animationDelay: `${Math.min(i, 18) * 25}ms` }}>
               <Link

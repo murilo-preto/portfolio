@@ -30,7 +30,7 @@ export default function TarotHeader() {
             it, past the corner of whatever stands below on the right. Above
             the page's panels (z-10), so it brushes them rather than hiding. */}
         <div className="absolute -bottom-px right-0 z-10">
-          <Drape run={64} drop={26} seed={4} leafScale={0.75} className="sm:hidden" />
+          <Drape run={64} drop={14} seed={4} leafScale={0.75} className="sm:hidden" />
           <Drape run={110} drop={150} seed={4} className="hidden sm:block" />
         </div>
         <Link href="/tarot" className="flex items-center sm:mr-auto">

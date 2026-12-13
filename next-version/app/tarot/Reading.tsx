@@ -10,7 +10,6 @@ import {
   Field,
   Segmented,
   Select,
-  Toggle,
   primaryButton,
   quietButton,
   secondaryButton,
@@ -54,9 +53,21 @@ function slotStyle(layout: Layout, aspect: string): React.CSSProperties {
  */
 const labelHeight = "min-h-[3em]";
 
-function positionLabel(layout: Layout, index: number): string {
+/** A setting on a phone: its name on the left, its control on the right. */
+const settingRow = "max-sm:flex-row max-sm:items-center max-sm:justify-between max-sm:gap-4";
+/** Every choice one width on a phone, so the controls form a column. */
+const settingChoice = "max-sm:w-[13.5rem]";
+
+/** "II · Presente"; a phone drops the numeral, which the empty place shows. */
+function PositionLabel({ layout, index }: { layout: Layout; index: number }) {
   const name = layout.positions[index].name;
-  return layout.positions.length > 1 ? `${toRoman(index + 1)} · ${name}` : name;
+  if (layout.positions.length === 1) return <>{name}</>;
+  return (
+    <>
+      <span className="hidden sm:inline">{toRoman(index + 1)} · </span>
+      {name}
+    </>
+  );
 }
 
 /**
@@ -84,9 +95,9 @@ function Table({
   const cols = Math.max(...layout.positions.map((p) => p.col));
   return (
     <div className="relative">
-      <div className="desk @container px-4 py-6 sm:px-8 sm:py-10">
+      <div className="desk @container px-2.5 py-5 sm:px-8 sm:py-10">
         <div
-          className="grid justify-center gap-[var(--gap)] [--gap:0.75rem] sm:[--gap:2rem]"
+          className="grid justify-center gap-[var(--gap)] [--gap:0.5rem] sm:[--gap:2rem]"
           style={{ gridTemplateColumns: `repeat(${cols}, auto)` }}
         >
           {layout.positions.map((position, i) => (
@@ -274,41 +285,47 @@ export default function Reading() {
       <section className="flex min-w-0 flex-col gap-7">
         {phase === "setup" ? (
           <div key="setup" className="rise flex flex-col gap-7">
-            {/* Phone: two short fields side by side, the long ones under them.
-                Wider: one row, in the order the choices are made. */}
-            <div className="grid grid-cols-2 items-end gap-x-3 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-4">
-              <Field label="Cartas">
-                <Segmented<Size>
-                  label="Número de cartas"
-                  value={size}
-                  onChange={setSize}
-                  options={[
-                    { value: "1", label: "1" },
-                    { value: "3", label: "3" },
-                  ]}
-                />
-              </Field>
-              {size === "3" && (
-                <Field label="Posições" className="order-last col-span-2 sm:order-none">
-                  <Select
-                    aria-label="Tema das posições"
-                    value={threeId}
-                    onChange={(e) => setThreeId(e.target.value)}
-                    className="sm:w-[280px]"
-                  >
-                    {THREE_CARD_LAYOUTS.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </Select>
+            {/* Phone: a list of settings, each name facing its control, the
+                choices one width so they line up; the positions, which only
+                three cards have, open under Cartas at full width, since their
+                names are long. Wider: one row, in the order they are made. */}
+            <div className="-mt-3 flex flex-col divide-y divide-line-soft border-b border-line-soft sm:mt-0 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4 sm:divide-y-0 sm:border-b-0">
+              <div className="flex flex-col gap-3 py-3 sm:contents">
+                <Field label="Cartas" className={settingRow}>
+                  <Segmented<Size>
+                    label="Número de cartas"
+                    value={size}
+                    onChange={setSize}
+                    className={settingChoice}
+                    options={[
+                      { value: "1", label: "1" },
+                      { value: "3", label: "3" },
+                    ]}
+                  />
                 </Field>
-              )}
-              <Field label="Modo">
+                {size === "3" && (
+                  <Field label="Posições" labelClassName="max-sm:hidden">
+                    <Select
+                      aria-label="Tema das posições"
+                      value={threeId}
+                      onChange={(e) => setThreeId(e.target.value)}
+                      className="sm:w-[280px]"
+                    >
+                      {THREE_CARD_LAYOUTS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+              </div>
+              <Field label="Modo" className={`${settingRow} max-sm:py-3`}>
                 <Segmented<Mode>
                   label="Modo"
                   value={mode}
                   onChange={setMode}
+                  className={settingChoice}
                   options={[
                     { value: "random", label: "Sortear" },
                     { value: "choose", label: "Escolher" },
@@ -316,15 +333,23 @@ export default function Reading() {
                 />
               </Field>
               {mode === "random" && (
-                <div className="order-last col-span-2 sm:order-none">
-                  <Toggle checked={useReversed} onChange={setUseReversed}>
-                    Usar invertidas
-                  </Toggle>
-                </div>
+                <Field label="Invertidas" className={`${settingRow} max-sm:py-3`}>
+                  <Segmented<"yes" | "no">
+                    label="Usar cartas invertidas"
+                    value={useReversed ? "yes" : "no"}
+                    onChange={(v) => setUseReversed(v === "yes")}
+                    className={settingChoice}
+                    options={[
+                      { value: "yes", label: "Sim" },
+                      { value: "no", label: "Não" },
+                    ]}
+                  />
+                </Field>
               )}
             </div>
 
-            <label className="flex flex-col gap-1.5">
+            {/* The question is for the desk; a phone keeps the setup short. */}
+            <label className="hidden flex-col gap-1.5 sm:flex">
               <span className="label text-sand">Sua pergunta</span>
               <input
                 type="text"
@@ -353,7 +378,7 @@ export default function Reading() {
                     )}
                   </div>
                   <span className={`label text-center text-sand ${labelHeight}`}>
-                    {positionLabel(layout, i)}
+                    <PositionLabel layout={layout} index={i} />
                   </span>
                   {mode === "choose" && (
                     <div style={{ width: slotStyle(layout, deck.aspect).width }}>
@@ -390,12 +415,14 @@ export default function Reading() {
           </div>
         ) : (
           <div key="table" className="rise flex flex-col gap-7">
-            <div className="flex min-h-[4.25rem] flex-col justify-end gap-1.5">
-              <span className="label text-sand">{layout.name}</span>
+            {/* A phone, which has no question, names the layout instead. */}
+            <div className="flex flex-col justify-end gap-1.5 sm:min-h-[4.25rem]">
+              <span className="label hidden text-sand sm:block">{layout.name}</span>
+              <p className="font-display text-voice italic text-parchment sm:hidden">{layout.name}</p>
               {question.trim() ? (
                 <p className="font-display text-voice italic text-parchment">“{question.trim()}”</p>
               ) : (
-                <p className="font-display text-voice italic text-sand">Sem pergunta: deixe as cartas falarem.</p>
+                <p className="hidden font-display text-voice italic text-sand sm:block">Sem pergunta: deixe as cartas falarem.</p>
               )}
             </div>
 
@@ -438,7 +465,7 @@ export default function Reading() {
                         isSelected ? "text-parchment" : "text-sand"
                       }`}
                     >
-                      {positionLabel(layout, i)}
+                      <PositionLabel layout={layout} index={i} />
                       {isUp && d.reversed && (
                         <span className="rise mt-0.5 flex items-center justify-center gap-1 text-gold">
                           <Icon name="reversed" className="h-3 w-3" />

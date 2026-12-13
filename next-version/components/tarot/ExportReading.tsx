@@ -126,7 +126,7 @@ export default function ExportReading({
 
       {making &&
         createPortal(
-          <div aria-hidden="true" className="pointer-events-none fixed left-[-10000px] top-0 w-[1080px]">
+          <div aria-hidden="true" className="export-sheet pointer-events-none fixed left-[-10000px] top-0 w-[1080px]">
             <ReadingSheet ref={pngRef} {...sheet} />
           </div>,
           document.body,

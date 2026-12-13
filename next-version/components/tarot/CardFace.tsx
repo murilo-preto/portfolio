@@ -179,7 +179,7 @@ function TypographicFace({ card, reversed = false }: FaceProps) {
             <span className="pointer-events-none absolute inset-[1.6cqw] rounded-[2cqw] border border-frame/50" aria-hidden="true" />
           )}
           <Corners />
-          <span className="flex items-center gap-[2.5cqw] font-display text-[12cqw] font-semibold leading-none text-sepia lining-nums">
+          <span className="flex items-center gap-[2.5cqw] font-display text-[12cqw] font-semibold leading-none text-sepia lining-nums @max-[150px]:text-[14cqw]">
             {major && <span className="h-px w-[7cqw] bg-frame" aria-hidden="true" />}
             {cardNumeral(card)}
             {major && <span className="h-px w-[7cqw] bg-frame" aria-hidden="true" />}
@@ -188,7 +188,7 @@ function TypographicFace({ card, reversed = false }: FaceProps) {
             <Emblem card={card} />
           </div>
           <div className="text-center">
-            <div className="font-display text-[10.5cqw] font-semibold leading-[1.05] text-sepia">
+            <div className="font-display text-[10.5cqw] font-semibold leading-[1.05] text-sepia @max-[150px]:text-[12.5cqw] @max-[150px]:leading-none">
               {card.name}
             </div>
             <div className="mt-[2cqw] flex items-center justify-center gap-[1.5cqw] text-[5.5cqw] uppercase tracking-[0.18em] text-sepia-label @max-[140px]:hidden">

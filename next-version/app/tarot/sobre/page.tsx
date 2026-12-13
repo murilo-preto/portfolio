@@ -91,6 +91,19 @@ export default function AboutPage() {
             e reduzidas para a web.
           </p>
         </Section>
+
+        <LaurelRule tone="paper" />
+
+        <Section title="Dedicatória">
+          <figure className="flex flex-col gap-2">
+            <blockquote className="font-display text-voice italic text-sepia lining-nums">
+              Feito com muito carinho pra minha Naninha S2
+            </blockquote>
+            <figcaption className="self-end font-display text-voice italic text-sepia-mid">
+              — Muri
+            </figcaption>
+          </figure>
+        </Section>
       </article>
     </main>
   );

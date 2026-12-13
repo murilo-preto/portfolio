@@ -13,15 +13,17 @@ const box = "min-h-11 rounded border border-line bg-leather-deep text-ui";
 export function Field({
   label,
   className = "",
+  labelClassName = "",
   children,
 }: {
   label: string;
   className?: string;
+  labelClassName?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
-      <span className="label text-sand" aria-hidden="true">
+      <span className={`label text-sand ${labelClassName}`} aria-hidden="true">
         {label}
       </span>
       {children}
@@ -87,39 +89,6 @@ export function Select({
         className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sand"
       />
     </div>
-  );
-}
-
-export function Toggle({
-  checked,
-  onChange,
-  children,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="group flex min-h-11 items-center gap-2.5 text-ui text-sand-light"
-    >
-      <span
-        className={`relative inline-block h-[22px] w-[38px] rounded-full border transition-colors duration-200 ${
-          checked ? "border-brass bg-brass-deep" : "border-line bg-leather-deep"
-        }`}
-      >
-        <span
-          className={`absolute top-[2px] h-4 w-4 rounded-full bg-parchment-bright shadow-[0_1px_2px_rgba(0,0,0,0.4)] transition-[left] duration-200 ${
-            checked ? "left-[18px]" : "left-[2px]"
-          }`}
-        />
-      </span>
-      <span className="group-hover:text-parchment">{children}</span>
-    </button>
   );
 }
 
