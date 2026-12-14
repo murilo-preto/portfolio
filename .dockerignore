@@ -1,0 +1,6 @@
+# Only Dockerfile.test builds from the repo root (COPY . .). Dependency trees
+# don't belong in it: they are many small files, and the mobile app's alone
+# filled the build host's disk metadata.
+mobile/
+**/node_modules
+**/.next
