@@ -10,9 +10,8 @@ import Icon from "./Icon";
 import { useDeck } from "./useDeck";
 
 // One reading laid out as a page: the cards, then each position's card with
-// the meaning of the orientation it came in. It is what the PDF prints and
-// what the PNG pictures, so the two exports always match. Light parchment,
-// for paper and for sharing.
+// the meaning of the orientation it came in. It is what the PDF prints, on
+// light parchment; the PNG is the shorter ShareImage, made for a chat.
 
 function formatDate(date: Date): string {
   return date.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });

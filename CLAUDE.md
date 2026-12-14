@@ -265,19 +265,26 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   `thumb/` for the library grid). Each deck sets its own
   aspect ratio. Soimoi is CC BY 4.0: its credit in the notes
   (`#sobre`, built from each deck's `credit`) is a licence condition,
-  not decoration, and the export sheet repeats it. A finished reading exports
-  from one `ReadingSheet`: as PDF through the browser's print dialog (the
-  sheet is portalled to `<body>` as `.print-sheet`, which `tarot.css` makes
-  the only thing printed), and as PNG through `html-to-image`, imported on
-  demand. That library inlines CSS `url()`s, which is why the paper grain is
-  a base64 data URI. The look is a library desk by candlelight, and
+  not decoration, and both exports repeat it. A finished reading exports
+  as PDF from `ReadingSheet`, meanings and all, through the browser's print
+  dialog (the sheet is portalled to `<body>` as `.print-sheet`, which
+  `tarot.css` makes the only thing printed), and as PNG from `ShareImage`,
+  made to be sent in a chat: the desk by candlelight in a walnut frame
+  (`.share-frame`, `.share-room`), laid out at a phone's width (540 px,
+  pictured at 2×, its own fixed scale in `.share-sheet`), the cards on the
+  leather and, under each, its position, name and keywords, no paragraphs.
+  Each part of a card is its own grid row, so a long name does not push one
+  column's keywords below the others'. The PNG is made by `html-to-image`,
+  imported on demand; it pictures one frame, so `.share-sheet` stops the
+  plants' sway. That library inlines CSS `url()`s, which is why the paper
+  and wood grains are base64 data URIs. The look is a library desk by candlelight, and
   `tarot.css` holds all of it as tokens: no raw hex and no `text-[NNpx]` in
   a component. Type has four roles, each with its own scale step: `display`
   (Cormorant semibold) for names, Cormorant italic for what is said to or by
   the reader (`text-voice`), Garamond for reading text (`text-prose`) and
   controls (`text-ui`), and `.label` for metadata. On a phone the reading sizes step up a notch
   (the scale is a plain `@theme`, not `inline`, so a media query can raise
-  it) and the setup drops the question; the export sheet keeps the desktop
+  it) and the setup drops the question; the printed sheet keeps the desktop
   scale. Interface marks come from
   `Icon.tsx`, drawn like `SuitIcon` (24-unit grid, 1.4 stroke), never Unicode
   arrows. Green is the one cool colour, and only the plants wear it

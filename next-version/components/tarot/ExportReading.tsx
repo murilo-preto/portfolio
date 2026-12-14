@@ -5,15 +5,18 @@ import { createPortal } from "react-dom";
 import type { Drawn } from "@/lib/tarot/draw";
 import type { Layout } from "@/lib/tarot/types";
 import ReadingSheet from "./ReadingSheet";
+import ShareImage from "./ShareImage";
 import { quietButton } from "./Controls";
 import Icon from "./Icon";
 import { blobToBase64, tarotApp } from "@/lib/tarot/native";
 
-// Two ways out for a finished reading, both from the same <ReadingSheet>:
-// - PDF: the sheet is mounted on <body> as .print-sheet, which tarot.css makes
-//   the only thing printed; the browser's print dialog saves it as PDF.
-// - PNG: the sheet is rendered off-screen at a fixed width and pictured by
-//   html-to-image (loaded on demand, so it costs nothing until used).
+// Two ways out for a finished reading:
+// - PDF: the whole <ReadingSheet>, meanings and all, is mounted on <body> as
+//   .print-sheet, which tarot.css makes the only thing printed; the browser's
+//   print dialog saves it as PDF.
+// - PNG: <ShareImage>, the cards and their keywords at a phone's width, made
+//   to be read in a chat, is rendered off-screen and pictured by html-to-image
+//   (loaded on demand, so it costs nothing until used).
 // In the Android app both go through its bridge instead (lib/tarot/native.ts).
 
 function baseName(date: Date): string {
@@ -139,8 +142,8 @@ export default function ExportReading({
 
       {making &&
         createPortal(
-          <div aria-hidden="true" className="export-sheet pointer-events-none fixed left-[-10000px] top-0 w-[1080px]">
-            <ReadingSheet ref={pngRef} {...sheet} />
+          <div aria-hidden="true" className="share-sheet pointer-events-none fixed left-[-10000px] top-0 w-[540px]">
+            <ShareImage ref={pngRef} layout={layout} cards={cards} question={question} />
           </div>,
           document.body,
         )}

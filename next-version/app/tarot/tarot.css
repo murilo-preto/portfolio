@@ -23,6 +23,8 @@
   --color-desk-deep: #0b0907;
   --color-line: #4a3828;         /* borders and rules on dark */
   --color-line-soft: #3a2c20;    /* the header's rule */
+  --color-wood: #4a2d18;         /* walnut: the shared image's frame */
+  --color-wood-lit: #74482a;
 
   /* Text on dark. */
   --color-parchment-bright: #f0e4cb; /* on a chosen option */
@@ -93,8 +95,9 @@
 
 /* On a phone the page is read at arm's length and in one column: text,
    controls and metadata a step up, and capitals spaced a little less so a
-   label still fits on its line. The export sheet keeps the desktop scale,
-   because it is laid out at a fixed width whatever the screen. */
+   label still fits on its line. The printed sheet keeps the desktop scale,
+   and the shared image has its own (.share-sheet): both are laid out at a
+   fixed width whatever the screen. */
 @media (max-width: 639.98px) {
   :root {
     --text-prose: 1.1875rem;
@@ -104,13 +107,55 @@
     --label-tracking: 0.16em;
   }
 }
-.print-sheet,
-.export-sheet {
+.print-sheet {
   --text-prose: 1.0625rem;
   --text-ui: 1rem;
   --text-small: 0.9375rem;
   --text-meta: 0.75rem;
   --label-tracking: 0.2em;
+}
+
+/* The shared image (ShareImage) is laid out at a phone's width, 540 px, and
+   a messenger shows it about that size: its own fixed scale, with no vw in
+   it, so the window it was made in cannot change it. The keywords (voice)
+   are what it is for, and Cormorant's small x-height wants them large. */
+.share-sheet {
+  --text-voice: 1.3125rem;
+  --text-voice--line-height: 1.08;
+  --text-heading: 1.375rem;
+  --text-heading--line-height: 1.15;
+  --text-small: 0.9375rem;
+  --text-meta: 0.8125rem;
+  --label-tracking: 0.16em;
+}
+
+/* The shared image's frame: walnut, its grain running along the wood,
+   bevelled, with a gilt fillet where it meets the room. Base64, as for .paper. */
+.share-frame {
+  padding: 16px;
+  background:
+    url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSczNjAnIGhlaWdodD0nMzYwJz48ZmlsdGVyIGlkPSd3Jz48ZmVUdXJidWxlbmNlIHR5cGU9J2ZyYWN0YWxOb2lzZScgYmFzZUZyZXF1ZW5jeT0nMC4wMDQgMC4wOScgbnVtT2N0YXZlcz0nMycgc2VlZD0nNScgc3RpdGNoVGlsZXM9J3N0aXRjaCcvPjxmZUNvbG9yTWF0cml4IHZhbHVlcz0nMCAwIDAgMCAwLjA2IDAgMCAwIDAgMC4wMzUgMCAwIDAgMCAwLjAyIDAgMCAwIDEuMSAtMC4zNScvPjwvZmlsdGVyPjxyZWN0IHdpZHRoPScxMDAlJyBoZWlnaHQ9JzEwMCUnIGZpbHRlcj0ndXJsKCN3KScvPjwvc3ZnPg=="),
+    linear-gradient(170deg, var(--color-wood-lit), var(--color-wood) 40%, var(--color-wood) 70%, var(--color-leather));
+  box-shadow:
+    inset 0 1px 0 rgba(240, 212, 160, 0.22),
+    inset 1px 0 0 rgba(240, 212, 160, 0.1),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.55);
+}
+/* The room inside it: the page's own candlelight from above, falling off
+   into the dark at the edges. */
+.share-room {
+  background:
+    radial-gradient(ellipse 85% 38% at 50% 0%, rgba(226, 160, 80, 0.24), rgba(20, 15, 11, 0) 72%),
+    radial-gradient(ellipse 120% 90% at 50% 40%, rgba(20, 15, 11, 0) 60%, rgba(0, 0, 0, 0.45)),
+    var(--color-ink);
+  box-shadow:
+    0 0 0 1px rgba(184, 146, 90, 0.55),
+    inset 0 0 40px rgba(0, 0, 0, 0.5);
+}
+
+/* A picture is a still: the plants in it do not sway. */
+.share-sheet :is(.sway-hang, .sway-root) {
+  animation: none;
 }
 
 /* A card's shadow. On the dark desk it is cast from the candle above and
