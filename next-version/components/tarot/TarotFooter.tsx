@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Laurel, PottedFern } from "./Botanical";
 
 /** The foot of every page: a rule as a shelf, a potted fern standing on it, laurel at its centre. */
@@ -13,12 +12,6 @@ export default function TarotFooter() {
           {/* Its foot on the line, at the shelf's left end. */}
           <PottedFern className="absolute bottom-1/2 -left-12 h-[100px] sm:-left-6 sm:h-[124px]" />
         </div>
-        <p className="text-center font-display text-ui italic text-sand">
-          Estudos à luz de vela ·{" "}
-          <Link href="/tarot#sobre" className="underline-offset-4 hover:text-parchment hover:underline">
-            sobre
-          </Link>
-        </p>
       </div>
     </footer>
   );

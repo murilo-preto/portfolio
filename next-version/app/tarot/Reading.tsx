@@ -157,6 +157,8 @@ export default function Reading() {
   const [choices, setChoices] = useState<Choice[]>([]);
   /** The place whose card is being chosen, while the chooser is open. */
   const [picking, setPicking] = useState<number | null>(null);
+  /** The phone's settings, folded until asked for. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [table, setTable] = useState<Drawn[]>([]);
   const [revealed, setRevealed] = useState<boolean[]>([]);
@@ -168,6 +170,13 @@ export default function Reading() {
 
   const layout = size === "1" ? ONE_CARD_LAYOUT : getLayout(threeId)!;
   const count = layout.positions.length;
+  const settingsSummary = [
+    count === 1 ? "1 carta" : `${count} cartas`,
+    mode === "random" ? "Sortear" : "Escolher",
+    mode === "random" && (useReversed ? "com invertidas" : "sem invertidas"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const choiceAt = (i: number): Choice => choices[i] ?? { cardId: "", reversed: false };
   const chosenReady =
     mode === "random" || layout.positions.every((_, i) => choiceAt(i).cardId !== "");
@@ -259,67 +268,107 @@ export default function Reading() {
       <section className="flex min-w-0 flex-col gap-7">
         {phase === "setup" ? (
           <div key="setup" className="rise flex flex-col gap-7">
-            {/* Phone: a list of settings, each name facing its control, the
-                choices one width so they line up; the positions, which only
-                three cards have, open under Cartas at full width, since their
-                names are long. Wider: one row, in the order they are made. */}
-            <div className="-mt-3 flex flex-col divide-y divide-line-soft border-b border-line-soft sm:mt-0 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4 sm:divide-y-0 sm:border-b-0">
-              <div className="flex flex-col gap-3 py-3 sm:contents">
-                <Field label="Cartas" className={settingRow}>
-                  <Segmented<Size>
-                    label="Número de cartas"
-                    value={size}
-                    onChange={setSize}
-                    className={settingChoice}
-                    options={[
-                      { value: "1", label: "1" },
-                      { value: "3", label: "3" },
-                    ]}
+            {/* Phone: the settings fold away under one line that says what
+                they are, so the desk is what you see; tap it to change them.
+                Wider: always open, one row above the desk. */}
+            <div className="-mt-3 flex flex-col sm:mt-0">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((o) => !o)}
+                aria-expanded={settingsOpen}
+                aria-controls="tiragem-ajustes"
+                className="group flex items-center justify-between gap-4 border-b border-line-soft py-3 text-left sm:hidden"
+              >
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="sr-only">Ajustes da tiragem: </span>
+                  <span className="truncate font-display text-ui text-parchment">
+                    {count === 1 ? "Uma carta" : layout.name}
+                  </span>
+                  <span className="text-small text-sand">{settingsSummary}</span>
+                </span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-gold transition-colors group-hover:border-brass">
+                  <Icon
+                    name="chevron"
+                    className={`h-4 w-4 transition-transform duration-300 motion-reduce:transition-none ${
+                      settingsOpen ? "rotate-180" : ""
+                    }`}
                   />
-                </Field>
-                {size === "3" && (
-                  <Field label="Posições" labelClassName="max-sm:hidden">
-                    <Select
-                      aria-label="Tema das posições"
-                      value={threeId}
-                      onChange={(e) => setThreeId(e.target.value)}
-                      className="sm:w-[280px]"
-                    >
-                      {THREE_CARD_LAYOUTS.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                )}
+                </span>
+              </button>
+
+              {/* Folds by its rows' height; invisible while folded, so its
+                  controls leave the tab order too. */}
+              <div
+                id="tiragem-ajustes"
+                className={`grid transition-[grid-template-rows,visibility] duration-300 ease-out motion-reduce:transition-none sm:block ${
+                  settingsOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr] max-sm:invisible"
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden max-sm:-mx-1 max-sm:px-1 sm:overflow-visible">
+                  {/* Phone: a list of settings, each name facing its control, the
+                      choices one width so they line up; the positions, which only
+                      three cards have, open under Cartas at full width, since their
+                      names are long. Wider: one row, in the order they are made. */}
+                  <div className="flex flex-col divide-y divide-line-soft border-b border-line-soft sm:flex-row sm:flex-wrap sm:items-end sm:gap-4 sm:divide-y-0 sm:border-b-0">
+                    <div className="flex flex-col gap-3 py-3 sm:contents">
+                      <Field label="Cartas" className={settingRow}>
+                        <Segmented<Size>
+                          label="Número de cartas"
+                          value={size}
+                          onChange={setSize}
+                          className={settingChoice}
+                          options={[
+                            { value: "1", label: "1" },
+                            { value: "3", label: "3" },
+                          ]}
+                        />
+                      </Field>
+                      {size === "3" && (
+                        <Field label="Posições" labelClassName="max-sm:hidden">
+                          <Select
+                            aria-label="Tema das posições"
+                            value={threeId}
+                            onChange={(e) => setThreeId(e.target.value)}
+                            className="sm:w-[280px]"
+                          >
+                            {THREE_CARD_LAYOUTS.map((l) => (
+                              <option key={l.id} value={l.id}>
+                                {l.name}
+                              </option>
+                            ))}
+                          </Select>
+                        </Field>
+                      )}
+                    </div>
+                    <Field label="Modo" className={`${settingRow} max-sm:py-3`}>
+                      <Segmented<Mode>
+                        label="Modo"
+                        value={mode}
+                        onChange={setMode}
+                        className={settingChoice}
+                        options={[
+                          { value: "random", label: "Sortear" },
+                          { value: "choose", label: "Escolher" },
+                        ]}
+                      />
+                    </Field>
+                    {mode === "random" && (
+                      <Field label="Invertidas" className={`${settingRow} max-sm:py-3`}>
+                        <Segmented<"yes" | "no">
+                          label="Usar cartas invertidas"
+                          value={useReversed ? "yes" : "no"}
+                          onChange={(v) => setUseReversed(v === "yes")}
+                          className={settingChoice}
+                          options={[
+                            { value: "yes", label: "Sim" },
+                            { value: "no", label: "Não" },
+                          ]}
+                        />
+                      </Field>
+                    )}
+                  </div>
+                </div>
               </div>
-              <Field label="Modo" className={`${settingRow} max-sm:py-3`}>
-                <Segmented<Mode>
-                  label="Modo"
-                  value={mode}
-                  onChange={setMode}
-                  className={settingChoice}
-                  options={[
-                    { value: "random", label: "Sortear" },
-                    { value: "choose", label: "Escolher" },
-                  ]}
-                />
-              </Field>
-              {mode === "random" && (
-                <Field label="Invertidas" className={`${settingRow} max-sm:py-3`}>
-                  <Segmented<"yes" | "no">
-                    label="Usar cartas invertidas"
-                    value={useReversed ? "yes" : "no"}
-                    onChange={(v) => setUseReversed(v === "yes")}
-                    className={settingChoice}
-                    options={[
-                      { value: "yes", label: "Sim" },
-                      { value: "no", label: "Não" },
-                    ]}
-                  />
-                </Field>
-              )}
             </div>
 
             {/* The question is for the desk; a phone keeps the setup short. */}
@@ -334,7 +383,7 @@ export default function Reading() {
               />
             </label>
 
-            <p className="-mt-3 text-small italic text-sand lg:hidden">{layout.description}</p>
+            <p className="-mt-3 text-small italic text-sand max-sm:hidden lg:hidden">{layout.description}</p>
 
             <Table layout={layout}>
               {(position, i) => (
