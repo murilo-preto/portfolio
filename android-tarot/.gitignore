@@ -1,0 +1,7 @@
+# The static export, written by build_apk.sh
+/web/
+# Gradle and the APKs
+/build/
+/.gradle/
+/dist/
+*.keystore

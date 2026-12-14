@@ -74,6 +74,16 @@ is `themedemo123`. It refuses an existing username rather than duplicate data.
 The logic is in `scripts/seed_demo_user.py`, piped into the Flask container,
 so no local Python is needed.
 
+### Tarot Android app
+```bash
+./android-tarot/build_apk.sh --debug-key   # to try it: signed with a throwaway debug key
+./android-tarot/create_keystore.sh          # once: the release key, in ~/.tarot-keys
+./android-tarot/build_apk.sh               # release APK
+```
+Both steps run in Docker, so no local Node, JDK or Android SDK is needed. The
+APK lands in `android-tarot/dist/`. Back up `~/.tarot-keys`: Android installs
+an update only over the same key.
+
 ### Health verification
 ```bash
 curl http://localhost:3000/health   # Flask
@@ -283,7 +293,19 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   panel. No glows on elements: the one light is the mockup's candlelight, a still
   gradient over the top of the page (on `body`), and a selection is a gold ring.
   Every animation (deal, flip, sway, `rise`) has a
-  `prefers-reduced-motion` opt-out in `tarot.css`
+  `prefers-reduced-motion` opt-out in `tarot.css`.
+  The same pages ship as an **Android app** (`android-tarot/`), offline:
+  `TAROT_EXPORT=1` (`next.config.ts`) turns the build into a static
+  export, which the Dockerfile's `tarot-export` stage runs after deleting
+  every route that needs a server. The export goes into the APK's
+  assets, and one Java activity (`MainActivity`, `SiteHandler`) serves it
+  in a WebView at `https://appassets.androidplatform.net/`. So anything
+  the tarot pages gain must export statically: no route handlers,
+  cookies or server data. A WebView cannot print or download, so the PNG
+  and PDF exports call the app's `window.TarotApp` bridge
+  (`lib/tarot/native.ts`) when it is there. A new browser feature may
+  need the same treatment. `build.gradle.kts` overrides aapt's
+  `ignoreAssetsPattern`, whose default drops `_next/`
 - `app/namu/` — authenticated time management app
   - `user/entries/` — time tracking
   - `user/finance/` — expense tracking

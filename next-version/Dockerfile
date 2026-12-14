@@ -21,6 +21,21 @@ RUN npm run build
 FROM builder AS test
 CMD ["npm", "test"]
 
+# ---------- Tarot export (android-tarot/build_apk.sh) ----------
+# The tarot section alone, as static files for the Android app. Everything
+# that cannot be exported goes first: the API routes, the Namu app, the
+# portfolio pages and proxy.ts need a server, and the route tests import the
+# API routes, so they would fail the typecheck. Only build_apk.sh builds these
+# two stages; the image compose builds is still the last stage, `runner`.
+FROM base AS tarot-export
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN rm -rf app/api app/namu "app/(main)" proxy.ts __tests__ e2e \
+ && TAROT_EXPORT=1 npm run build
+
+FROM scratch AS tarot-site
+COPY --from=tarot-export /app/out/ /
+
 # ---------- Runner ----------
 FROM node:20-alpine AS runner
 WORKDIR /app

@@ -7,16 +7,24 @@ import type { Layout } from "@/lib/tarot/types";
 import ReadingSheet from "./ReadingSheet";
 import { quietButton } from "./Controls";
 import Icon from "./Icon";
+import { blobToBase64, tarotApp } from "@/lib/tarot/native";
 
 // Two ways out for a finished reading, both from the same <ReadingSheet>:
 // - PDF: the sheet is mounted on <body> as .print-sheet, which tarot.css makes
 //   the only thing printed; the browser's print dialog saves it as PDF.
 // - PNG: the sheet is rendered off-screen at a fixed width and pictured by
 //   html-to-image (loaded on demand, so it costs nothing until used).
+// In the Android app both go through its bridge instead (lib/tarot/native.ts).
 
-function fileName(date: Date): string {
+function baseName(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `tiragem-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.png`;
+  return `tiragem-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function printReading(date: Date) {
+  const app = tarotApp();
+  if (app) app.print(baseName(date));
+  else window.print();
 }
 
 async function waitForImages(node: HTMLElement) {
@@ -30,6 +38,11 @@ async function waitForImages(node: HTMLElement) {
 
 /** On a phone the share sheet is how an image reaches the gallery; elsewhere, download. */
 async function deliver(blob: Blob, name: string) {
+  const app = tarotApp();
+  if (app) {
+    app.shareImage(await blobToBase64(blob), name);
+    return;
+  }
   const file = new File([blob], name, { type: "image/png" });
   const touch = window.matchMedia("(pointer: coarse)").matches;
   if (touch && navigator.canShare?.({ files: [file] })) {
@@ -74,7 +87,7 @@ export default function ExportReading({
         const { toBlob } = await import("html-to-image");
         const blob = await toBlob(node, { pixelRatio: 2 });
         if (!blob) throw new Error("empty image");
-        if (!cancelled) await deliver(blob, fileName(date));
+        if (!cancelled) await deliver(blob, `${baseName(date)}.png`);
       } catch {
         if (!cancelled) setError("Não foi possível gerar a imagem. Tente de novo.");
       } finally {
@@ -105,7 +118,7 @@ export default function ExportReading({
             <Icon name="download" />
             {making ? "Gerando imagem…" : "Imagem (PNG)"}
           </button>
-          <button type="button" onClick={() => window.print()} className={quietButton}>
+          <button type="button" onClick={() => printReading(date)} className={quietButton}>
             <Icon name="print" />
             Imprimir ou PDF
           </button>
