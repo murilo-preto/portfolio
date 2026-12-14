@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* A short window: a small phone, or one with its browser bars showing. The
+   study game drops what it can spare there, to keep a question and its
+   answer on one screen. */
+@custom-variant short (@media (max-height: 740px));
+
 /* ─────────────────────────────────────────────────────────────────────────
    Tarot — "Escrivaninha à Luz de Vela"
    ─────────────────────────────────────────────────────────────────────────
@@ -131,6 +136,16 @@ html {
 @media (min-width: 40rem) {
   html {
     --header-h: 6.0625rem;
+  }
+}
+
+/* In a round of the study game, on a phone or a short window, the page's
+   chrome (header, footer) steps aside and the game has the whole screen.
+   The header measures itself at 0 then, so --header-h follows. The game
+   keeps its own way out. */
+@media (max-width: 39.999rem), (max-height: 30rem) {
+  html[data-playing] [data-chrome] {
+    display: none;
   }
 }
 

@@ -20,6 +20,8 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 // the section you are reading.
 const underline =
   "bg-[linear-gradient(var(--color-brass),var(--color-brass))] bg-[position:50%_100%] bg-no-repeat pb-1 transition-[background-size,color] duration-300";
+const currentLink = "bg-[length:100%_1px] text-parchment";
+const otherLink = "bg-[length:0%_1px] text-sand hover:bg-[length:100%_1px] hover:text-parchment";
 
 /**
  * The section being read: the last one whose top has risen past a line a
@@ -41,6 +43,7 @@ function currentSection(): SectionId {
 export default function TarotHeader() {
   const pathname = usePathname();
   const onPage = pathname === "/tarot";
+  const onGame = pathname.startsWith("/tarot/jogo");
   const headerRef = useRef<HTMLElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [spied, setSpied] = useState<SectionId>("tiragem");
@@ -86,6 +89,7 @@ export default function TarotHeader() {
     // colour once the page passes under it.
     <header
       ref={headerRef}
+      data-chrome
       className={`sticky top-0 z-30 transition-colors duration-300 motion-reduce:transition-none ${
         scrolled ? "bg-ink" : "bg-transparent"
       }`}
@@ -119,16 +123,20 @@ export default function TarotHeader() {
                   key={id}
                   href={`/tarot#${id}`}
                   aria-current={current ? (onPage ? "location" : "page") : undefined}
-                  className={`${underline} px-1 py-2 ${
-                    current
-                      ? "bg-[length:100%_1px] text-parchment"
-                      : "bg-[length:0%_1px] text-sand hover:bg-[length:100%_1px] hover:text-parchment"
-                  }`}
+                  className={`${underline} px-1 py-2 ${current ? currentLink : otherLink}`}
                 >
                   {label}
                 </Link>
               );
             })}
+            {/* The game is a page of its own, not a part of /tarot. */}
+            <Link
+              href="/tarot/jogo"
+              aria-current={onGame ? "page" : undefined}
+              className={`${underline} px-1 py-2 ${onGame ? currentLink : otherLink}`}
+            >
+              Jogo
+            </Link>
           </nav>
         </div>
       </div>

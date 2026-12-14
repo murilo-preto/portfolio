@@ -225,7 +225,12 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   read by scrolling: reading simulator (`#tiragem`), card library
   (`#biblioteca`) and notes (`#sobre`), each a section of `/tarot`; the old
   `/tarot/biblioteca` and `/tarot/sobre` redirect there (`next.config.ts`).
-  Each card still has its own static page, `/tarot/biblioteca/<id>`. The
+  Each card still has its own static page, `/tarot/biblioteca/<id>`. A
+  study game is its own page, `/tarot/jogo` (linked from the header, not a
+  section): multiple-choice rounds on a card's keywords, upright or
+  reversed, element and numeral, built by `lib/tarot/quiz.ts` (pure,
+  unit-tested; no wrong choice shares a keyword with the answer). Like
+  the readings, a round is kept nowhere. The
   header is sticky and its links scroll to the sections; it measures itself
   into `--header-h`, which the scroll stops and the reading's sticky panel
   clear, and marks the section in view. Its **own root layout** with its own stylesheet (`tarot.css`, the

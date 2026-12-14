@@ -3,7 +3,7 @@ import { Laurel, PottedFern } from "./Botanical";
 /** The foot of every page: a rule as a shelf, a potted fern standing on it, laurel at its centre. */
 export default function TarotFooter() {
   return (
-    <footer className="mx-auto w-full max-w-[1200px] px-4 pb-10 pt-28 sm:px-10">
+    <footer data-chrome className="mx-auto w-full max-w-[1200px] px-4 pb-10 pt-28 sm:px-10">
       <div className="mx-auto flex max-w-[520px] flex-col items-center gap-4">
         <div className="relative flex w-full items-center gap-4" aria-hidden="true">
           <span className="h-px flex-1 bg-line" />

@@ -24,6 +24,51 @@ export function FilterMark({
 }
 
 /**
+ * The scope buttons alone: the arcana and the four suits. The library's
+ * filter, and the scope of a round of the study game.
+ */
+export function FilterRadios({
+  filter,
+  onFilter,
+  label = "Filtrar",
+}: {
+  filter: LibraryFilter;
+  onFilter: (filter: LibraryFilter) => void;
+  label?: string;
+}) {
+  // On a phone the filters scroll sideways in one row, rather than
+  // stacking three rows deep above the cards.
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0"
+    >
+      {FILTERS.map((f) => {
+        const active = f.value === filter;
+        return (
+          <button
+            key={f.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onFilter(f.value)}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded border px-4 text-ui transition-colors duration-200 ${
+              active
+                ? "border-brass bg-leather-lit text-parchment-bright"
+                : "border-line bg-leather-deep text-sand hover:border-frame hover:text-parchment"
+            }`}
+          >
+            <FilterMark filter={f.value} />
+            {f.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * The library's filters and search, shared by the library page and the card
  * chooser on the reading desk, so finding a card works the same in both.
  */
@@ -40,34 +85,7 @@ export default function LibraryFilters({
 }) {
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      {/* On a phone the filters scroll sideways in one row, rather than
-          stacking three rows deep above the cards. */}
-      <div
-        role="radiogroup"
-        aria-label="Filtrar"
-        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0"
-      >
-        {FILTERS.map((f) => {
-          const active = f.value === filter;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              onClick={() => onFilter(f.value)}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded border px-4 text-ui transition-colors duration-200 ${
-                active
-                  ? "border-brass bg-leather-lit text-parchment-bright"
-                  : "border-line bg-leather-deep text-sand hover:border-frame hover:text-parchment"
-              }`}
-            >
-              <FilterMark filter={f.value} />
-              {f.label}
-            </button>
-          );
-        })}
-      </div>
+      <FilterRadios filter={filter} onFilter={onFilter} />
       <label className="flex flex-col gap-1.5 lg:w-72">
         <span className="label text-sand max-sm:sr-only">Buscar</span>
         <span className="flex items-center gap-2.5 border-b border-line transition-colors focus-within:border-brass">
