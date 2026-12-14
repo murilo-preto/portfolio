@@ -1,42 +1,38 @@
-import type { Metadata } from "next";
-import Link from "next/link";
 import { DECKS } from "@/lib/tarot/decks";
 import { LaurelRule, PressedFern } from "@/components/tarot/Botanical";
-
-export const metadata: Metadata = {
-  title: "Sobre",
-};
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="label text-sepia-label">{title}</h2>
+      <h3 className="label text-sepia-label">{title}</h3>
       {children}
     </section>
   );
 }
 
-export default function AboutPage() {
+export default function About() {
   const illustrated = DECKS.filter((deck) => deck.illustrated);
 
   return (
-    <main className="mx-auto max-w-[760px] px-4 pb-8 pt-6 sm:px-10 sm:pt-10">
+    <div className="mx-auto max-w-[760px] px-4 sm:px-10">
       <article className="rise paper relative flex flex-col gap-8 overflow-hidden rounded-md bg-parchment px-6 py-8 text-prose text-sepia shadow-[0_24px_50px_rgba(0,0,0,0.5)] sm:px-10 sm:py-10">
         {/* A frond pressed in the notebook, in the corner the title leaves free. */}
         <PressedFern className="absolute -right-4 -top-12 h-[170px] w-[110px] rotate-[200deg] sm:-top-8 sm:right-4 sm:h-[220px] sm:w-[140px]" />
-        <h1 className="relative font-display text-title font-semibold">Sobre</h1>
+        <h2 id="sobre-titulo" className="relative font-display text-title font-semibold">
+          Sobre
+        </h2>
 
         <Section title="O caderno">
           <p>
             Um lugar para estudar Tarot fazendo leituras. Na{" "}
-            <Link href="/tarot" className="text-wine underline underline-offset-4">
+            <a href="#tiragem" className="text-wine underline underline-offset-4">
               tiragem
-            </Link>
+            </a>
             , você monta um layout, revela as cartas uma a uma e lê o significado de cada uma dentro
             da posição em que caiu. Na{" "}
-            <Link href="/tarot/biblioteca" className="text-wine underline underline-offset-4">
+            <a href="#biblioteca" className="text-wine underline underline-offset-4">
               biblioteca
-            </Link>
+            </a>
             , consulta as 78 cartas, com o sentido normal e o invertido lado a lado.
           </p>
           <p>
@@ -105,6 +101,6 @@ export default function AboutPage() {
           </figure>
         </Section>
       </article>
-    </main>
+    </div>
   );
 }

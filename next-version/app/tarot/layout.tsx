@@ -30,10 +30,12 @@ export const viewport: Viewport = {
 };
 
 // Its own root layout, like (main) and namu: none of the portfolio's chrome
-// or theme reaches this section.
+// or theme reaches this section. data-scroll-behavior: the page scrolls
+// smoothly to its sections (tarot.css), and this tells Next to turn that off
+// while it changes routes, so arriving from a card page doesn't glide.
 export default function TarotLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR" className={`${cormorant.variable} ${garamond.variable}`}>
+    <html lang="pt-BR" data-scroll-behavior="smooth" className={`${cormorant.variable} ${garamond.variable}`}>
       <body>
         <div className="flex min-h-dvh flex-col overflow-x-clip">
           <TarotHeader />

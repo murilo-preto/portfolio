@@ -21,10 +21,10 @@ function Section({ section, firstIndex }: { section: LibrarySection; firstIndex:
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-6 sm:gap-8">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <h2 id={headingId} className="flex items-center gap-3 font-display text-heading font-semibold text-parchment">
+        <h3 id={headingId} className="flex items-center gap-3 font-display text-heading font-semibold text-parchment">
           <FilterMark filter={section.key} className="h-[0.8em] w-[0.8em] text-gold" />
           {section.label}
-        </h2>
+        </h3>
         <span className="label text-sand">
           {section.element && `${ELEMENT_LABEL[section.element]} · `}
           {countLabel(section.cards.length)}
@@ -53,9 +53,11 @@ export default function Library() {
   const firstIndex = sections.map((_, i) => sections.slice(0, i).reduce((n, s) => n + s.cards.length, 0));
 
   return (
-    <main className="mx-auto flex max-w-[1200px] flex-col gap-6 px-4 pb-8 pt-6 sm:px-10 sm:pt-8">
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-6 px-4 pb-8 pt-6 sm:px-10 sm:pt-8">
       <div className="flex flex-col gap-2">
-        <h1 className="font-display text-title font-semibold text-parchment">Biblioteca</h1>
+        <h2 id="biblioteca-titulo" className="font-display text-title font-semibold text-parchment">
+          Biblioteca
+        </h2>
         <p className="font-display text-voice italic text-sand">
           As 78 cartas, com o sentido normal e o invertido lado a lado.
         </p>
@@ -82,6 +84,6 @@ export default function Library() {
           ))}
         </div>
       )}
-    </main>
+    </div>
   );
 }

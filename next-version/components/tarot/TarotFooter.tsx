@@ -15,7 +15,7 @@ export default function TarotFooter() {
         </div>
         <p className="text-center font-display text-ui italic text-sand">
           Estudos à luz de vela ·{" "}
-          <Link href="/tarot/sobre" className="underline-offset-4 hover:text-parchment hover:underline">
+          <Link href="/tarot#sobre" className="underline-offset-4 hover:text-parchment hover:underline">
             sobre
           </Link>
         </p>

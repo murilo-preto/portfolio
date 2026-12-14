@@ -23,7 +23,7 @@ export interface Deck {
   aspect: string;
   /** Whether faces are images; the typographic deck draws its own. */
   illustrated: boolean;
-  /** Shown on /tarot/sobre. Soimoi's licence requires it. */
+  /** Shown in the notes at the foot of /tarot (#sobre). Soimoi's licence requires it. */
   credit?: CreditPart[];
 }
 

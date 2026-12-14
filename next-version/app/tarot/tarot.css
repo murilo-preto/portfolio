@@ -118,9 +118,20 @@
   --card-shadow: 0 1px 1.5px rgba(42, 31, 23, 0.28), 0 2px 6px -1px rgba(42, 31, 23, 0.16);
 }
 
+/* The page is read by scrolling: the header's links glide to each section
+   and stop below the sticky header. --header-h is the header's height,
+   measured by TarotHeader; these are its sizes until it has. */
 html {
   background: var(--color-ink);
   color-scheme: dark;
+  --header-h: 7.3125rem;
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 1rem);
+}
+@media (min-width: 40rem) {
+  html {
+    --header-h: 6.0625rem;
+  }
 }
 
 /* Candlelight from above the desk, as in the mockup: its gradient, unchanged,
@@ -310,6 +321,9 @@ html:has(dialog[open]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .sway-hang,
   .sway-root,
   .flip[data-face="up"] .flip-lift {

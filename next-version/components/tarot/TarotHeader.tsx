@@ -1,61 +1,136 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Drape } from "./Botanical";
 import { usePathname } from "next/navigation";
 import { DeckSelect } from "./DeckControls";
 
-const LINKS = [
-  { href: "/tarot", label: "Tiragem" },
-  { href: "/tarot/biblioteca", label: "Biblioteca" },
-  { href: "/tarot/sobre", label: "Sobre" },
-];
+// The sections of /tarot, in page order. The links scroll to them; on a card
+// page they lead back to /tarot, at that section.
+const SECTIONS = [
+  { id: "tiragem", label: "Tiragem" },
+  { id: "biblioteca", label: "Biblioteca" },
+  { id: "sobre", label: "Sobre" },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
 
 // A brass rule under the link: drawn out from the centre on hover, full under
-// the page you are on.
+// the section you are reading.
 const underline =
   "bg-[linear-gradient(var(--color-brass),var(--color-brass))] bg-[position:50%_100%] bg-no-repeat pb-1 transition-[background-size,color] duration-300";
 
+/**
+ * The section being read: the last one whose top has risen past a line a
+ * third of the way down the window, or the last section once the page can
+ * scroll no further (Sobre is short, and its top may never reach that line).
+ */
+function currentSection(): SectionId {
+  const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+  if (atBottom) return SECTIONS[SECTIONS.length - 1].id;
+  const line = window.innerHeight / 3;
+  let current: SectionId = SECTIONS[0].id;
+  for (const { id } of SECTIONS) {
+    const el = document.getElementById(id);
+    if (el && el.getBoundingClientRect().top <= line) current = id;
+  }
+  return current;
+}
+
 export default function TarotHeader() {
   const pathname = usePathname();
-  const isActive = (href: string) =>
-    href === "/tarot" ? pathname === "/tarot" : pathname.startsWith(href);
+  const onPage = pathname === "/tarot";
+  const headerRef = useRef<HTMLElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [spied, setSpied] = useState<SectionId>("tiragem");
+
+  // The header stays at the top of the window. Its height goes to --header-h,
+  // which the section scroll stops and the reading's sticky panel clear.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--header-h", `${header.offsetHeight}px`);
+    });
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--header-h");
+    };
+  }, []);
+
+  useEffect(() => {
+    const update = () => {
+      setScrolled(window.scrollY > 8);
+      if (onPage) setSpied(currentSection());
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [onPage]);
+
+  const active: SectionId | null = onPage
+    ? spied
+    : pathname.startsWith("/tarot/biblioteca")
+      ? "biblioteca"
+      : null;
 
   return (
-    <header className="mx-auto w-full max-w-[1200px] px-4 sm:px-10">
-      {/* Phone: the title and the deck on one row, the sections below.
-          Wider: title left, sections and deck right. */}
-      <div className="relative flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-b border-line-soft pb-3 pt-4 sm:pb-6 sm:pt-7">
-        {/* The rule is a shelf edge: ivy lies along its end and falls over
-            it, past the corner of whatever stands below on the right. Above
-            the page's panels (z-10), so it brushes them rather than hiding. */}
-        <div className="absolute -bottom-px right-0 z-10">
-          <Drape run={64} drop={14} seed={4} leafScale={0.75} className="sm:hidden" />
-          <Drape run={110} drop={150} seed={4} className="hidden sm:block" />
+    // Clear at the top, where the candlelight shows through; the room's
+    // colour once the page passes under it.
+    <header
+      ref={headerRef}
+      className={`sticky top-0 z-30 transition-colors duration-300 motion-reduce:transition-none ${
+        scrolled ? "bg-ink" : "bg-transparent"
+      }`}
+    >
+      <div className="mx-auto w-full max-w-[1200px] px-4 sm:px-10">
+        {/* Phone: the title and the deck on one row, the sections below.
+            Wider: title left, sections and deck right. */}
+        <div className="relative flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-b border-line-soft pb-3 pt-4 sm:pb-6 sm:pt-7">
+          {/* The rule is a shelf edge: ivy lies along its end and falls over
+              it, past the corner of whatever stands below on the right. Above
+              the page's panels (z-10), so it brushes them rather than hiding.
+              It belongs to the top of the page: once the page scrolls, it
+              fades, rather than hang over whatever passes beneath. */}
+          <div
+            className={`pointer-events-none absolute -bottom-px right-0 z-10 transition-opacity duration-300 motion-reduce:transition-none ${
+              scrolled ? "opacity-0" : "opacity-100"
+            }`}
+          >
+            <Drape run={64} drop={14} seed={4} leafScale={0.75} className="sm:hidden" />
+            <Drape run={110} drop={150} seed={4} className="hidden sm:block" />
+          </div>
+          <Link href="/tarot#tiragem" className="flex items-center sm:mr-auto">
+            <span className="font-display text-brand italic text-parchment">Tarot</span>
+          </Link>
+          <DeckSelect className="sm:order-last" />
+          <nav className="-ml-1 flex w-full gap-6 text-ui sm:ml-0 sm:w-auto sm:gap-7" aria-label="Seções">
+            {SECTIONS.map(({ id, label }) => {
+              const current = active === id;
+              return (
+                <Link
+                  key={id}
+                  href={`/tarot#${id}`}
+                  aria-current={current ? (onPage ? "location" : "page") : undefined}
+                  className={`${underline} px-1 py-2 ${
+                    current
+                      ? "bg-[length:100%_1px] text-parchment"
+                      : "bg-[length:0%_1px] text-sand hover:bg-[length:100%_1px] hover:text-parchment"
+                  }`}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
-        <Link href="/tarot" className="flex items-center sm:mr-auto">
-          <span className="font-display text-brand italic text-parchment">Tarot</span>
-        </Link>
-        <DeckSelect className="sm:order-last" />
-        <nav className="-ml-1 flex w-full gap-6 text-ui sm:ml-0 sm:w-auto sm:gap-7" aria-label="Seções">
-          {LINKS.map((link) => {
-            const active = isActive(link.href);
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? "page" : undefined}
-                className={`${underline} px-1 py-2 ${
-                  active
-                    ? "bg-[length:100%_1px] text-parchment"
-                    : "bg-[length:0%_1px] text-sand hover:bg-[length:100%_1px] hover:text-parchment"
-                }`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
-        </nav>
       </div>
     </header>
   );

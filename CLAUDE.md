@@ -221,9 +221,14 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
 
 ### Frontend structure
 - `app/(main)/` — public-facing portfolio pages (home, CV)
-- `app/tarot/` — "Tarot", a tarot study section in pt-BR: reading
-  simulator (`/tarot`) and card library (`/tarot/biblioteca`, one static page
-  per card). Its **own root layout** with its own stylesheet (`tarot.css`, the
+- `app/tarot/` — "Tarot", a tarot study section in pt-BR, on one page
+  read by scrolling: reading simulator (`#tiragem`), card library
+  (`#biblioteca`) and notes (`#sobre`), each a section of `/tarot`; the old
+  `/tarot/biblioteca` and `/tarot/sobre` redirect there (`next.config.ts`).
+  Each card still has its own static page, `/tarot/biblioteca/<id>`. The
+  header is sticky and its links scroll to the sections; it measures itself
+  into `--header-h`, which the scroll stops and the reading's sticky panel
+  clear, and marks the section in view. Its **own root layout** with its own stylesheet (`tarot.css`, the
   Dark Academia palette as Tailwind tokens), so none of the portfolio's theme
   rules below apply there, and nothing of theirs reaches it. No login, no
   Flask, nothing stored: the 78 cards are data in `lib/tarot/cards/`, the
@@ -243,8 +248,8 @@ Keyed per caller, not per connection — see `flask-server/rate_limit.py` for wh
   Soimoi are images from github.com/mixvlad/TarotCards, re-encoded to WebP
   under `public/tarot/decks/<deck>/<card id>.webp` (480 px, and 240 px in
   `thumb/` for the library grid). Each deck sets its own
-  aspect ratio. Soimoi is CC BY 4.0: its credit on the about page
-  (`/tarot/sobre`, built from each deck's `credit`) is a licence condition,
+  aspect ratio. Soimoi is CC BY 4.0: its credit in the notes
+  (`#sobre`, built from each deck's `credit`) is a licence condition,
   not decoration, and the export sheet repeats it. A finished reading exports
   from one `ReadingSheet`: as PDF through the browser's print dialog (the
   sheet is portalled to `<body>` as `.print-sheet`, which `tarot.css` makes

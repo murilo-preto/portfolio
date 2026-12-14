@@ -143,7 +143,7 @@ function LayoutGuide({ layout }: { layout: Layout }) {
  * fade at the foot says there is more below.
  */
 const panelClass =
-  "paper sticky top-6 hidden h-[min(680px,calc(100dvh-3rem))] overflow-hidden rounded-md bg-parchment shadow-[0_24px_50px_rgba(0,0,0,0.5)] lg:block";
+  "paper sticky top-[calc(var(--header-h)+1.5rem)] hidden h-[min(680px,calc(100dvh-var(--header-h)-3rem))] overflow-hidden rounded-md bg-parchment shadow-[0_24px_50px_rgba(0,0,0,0.5)] lg:block";
 const panelScroll =
   "rise h-full overflow-y-auto px-7 pb-12 pt-7 [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)] [scrollbar-color:var(--color-line-paper)_transparent] [scrollbar-width:thin]";
 
@@ -255,7 +255,7 @@ export default function Reading() {
     ) : null;
 
   return (
-    <main className="mx-auto flex max-w-[1200px] flex-col gap-8 px-4 pb-8 pt-6 sm:px-10 sm:pt-8 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-8 px-4 pb-8 pt-6 sm:px-10 sm:pt-8 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
       <section className="flex min-w-0 flex-col gap-7">
         {phase === "setup" ? (
           <div key="setup" className="rise flex flex-col gap-7">
@@ -533,6 +533,6 @@ export default function Reading() {
       >
         {selectedDetail}
       </BottomSheet>
-    </main>
+    </div>
   );
 }
